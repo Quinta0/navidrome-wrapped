@@ -881,6 +881,7 @@ CSS = """
 html{-webkit-tap-highlight-color:transparent;scroll-snap-type:y mandatory;scroll-behavior:smooth}body{margin:0;font:18px/1.4 var(--body);color:var(--fg);background:#000}
 section{position:relative;overflow:hidden;min-height:100vh;min-height:100svh;scroll-snap-align:start;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-items:var(--va);
   padding:calc(64px + env(safe-area-inset-top)) calc(40px + env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));box-sizing:border-box}
+section:last-of-type{min-height:100lvh}  /* the page can't scroll past it: with the URL bar hidden a 100svh one left the previous slide peeking in on top */
 section{background:var(--a);--c:color-mix(in srgb,var(--b) 30%,var(--a))}section::before{content:"";position:absolute;inset:-15%}
 @keyframes drift{from{transform:translate(-5%,-5%)}to{transform:translate(5%,5%)}}
 .bg{position:absolute;left:-10%;top:-10%;width:30%;height:30%;transform:scale(4);transform-origin:0 0;object-fit:cover;filter:blur(10px) saturate(1.4);opacity:0;mix-blend-mode:soft-light;transition:opacity 1.5s}
@@ -1121,7 +1122,8 @@ function fit(){
 // a slide whose content is taller than the screen (long lists, big rings, the card on a short phone) is scaled down to fit it:
 // min-height is 100svh, so this is the height with the browser bars showing. One round: reset, read every slide, then write.
 function fitH(){const ds=secs.map(s=>s.querySelector(':scope>div'));ds.forEach(d=>d&&(d.style.zoom=d.style.width=''));
-  const ks=secs.map((s,i)=>{const c=getComputedStyle(s);return ds[i]&&(parseFloat(c.minHeight)-parseFloat(c.paddingTop)-parseFloat(c.paddingBottom)-4)/ds[i].offsetHeight});
+  const vh=parseFloat(getComputedStyle(secs[0]).minHeight);  // 100svh (the last slide is 100lvh)
+  const ks=secs.map((s,i)=>{const c=getComputedStyle(s);return ds[i]&&(vh-parseFloat(c.paddingTop)-parseFloat(c.paddingBottom)-4)/ds[i].offsetHeight});
   ds.forEach((d,i)=>{if(ks[i]<1)d.style.zoom=ks[i]=Math.floor(ks[i]*1000)/1000,d.style.width=ks[i]*100+'%'})}  // narrower too: width-filling content (the card) would grow back
 let fw=innerWidth;addEventListener('resize',()=>{if(innerWidth!==fw)fw=innerWidth,fitH()});  // rotation, not the URL bar sliding
 let tgt=null;  // pending target while a smooth scroll runs, so quick taps queue up instead of being lost
