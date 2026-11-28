@@ -4,7 +4,8 @@ Every render grows its own design from a seed: palette, typography, a motion voc
 (generated @keyframes), generated SVG decorations, and for every slide which component
 variant shows each piece of data and how it's laid out. Same seed -> same design.
 """
-import base64, colorsys, html, json, math, os, random, re, urllib.parse
+import base64, colorsys, functools, html, json, math, os, random, re
+from collections import Counter
 from datetime import datetime
 
 e = lambda s: html.escape(str(s))
@@ -77,6 +78,17 @@ REPO = "https://github.com/Quinta0/navidrome-wrapped"
 GLYPHS = "♪♫✦✺❋◐✱✳❂☀✶◎⬡♬✿❖✸☾◆"
 
 
+_URI_ESC = re.compile(r"[%#&<>\"\t\n\r\f\v]")  # ASCII only: other characters stay raw, the URL parser UTF-8-encodes them
+
+
+def svg_uri(svg):
+    """SVG as a data: URI for an HTML attribute, escaping only what HTML or URL parsing needs (%, #, &, <, >, quotes and
+    control whitespace). Full percent-encoding made decorations ~75% bigger: every space, = and / cost 3 bytes."""
+    if "'" not in svg:
+        svg = svg.replace('"', "'")  # every engine reads ' as well as " in SVG, and ' needs no escape inside src="..."
+    return "data:image/svg+xml," + _URI_ESC.sub(lambda m: f"%{ord(m[0]):02X}", svg)
+
+
 def in_range(c, rng):
     """c in a CSS unicode-range like 'U+0100-02BA, U+1E00-1EFF'"""
     for part in rng.replace("U+", "").split(","):
@@ -86,16 +98,22 @@ def in_range(c, rng):
     return False
 
 
+@functools.lru_cache(maxsize=None)
+def font_data(file):
+    """A bundled font file as base64, read once per process: backfill renders many pages with the same fonts."""
+    return base64.b64encode(open(os.path.join(FONT_DIR, file), "rb").read()).decode()
+
+
 def font_face(name, text=""):
     """Inlined @font-face for a bundled font. Subsets no character of text falls in are left out
     (most pages never need latin-ext)."""
-    used, out, ax = {ord(c) for c in text}, "", MANIFEST[name]["axes"]
+    used, out, ax = {ord(c) for c in set(text)}, "", MANIFEST[name]["axes"]  # set() first: a page is ~400k chars, ~100 distinct
     w = f"{ax['wght'][0]:g} {ax['wght'][1]:g}" if "wght" in ax else "400"
     st = f"font-stretch:{ax['wdth'][0]:g}% {ax['wdth'][1]:g}%;" if "wdth" in ax else ""
     for fl in MANIFEST[name]["files"]:
         if fl["subset"] != "latin" and not any(in_range(c, fl["range"]) for c in used):
             continue
-        data = base64.b64encode(open(os.path.join(FONT_DIR, fl["file"]), "rb").read()).decode()
+        data = font_data(fl["file"])
         out += (f"@font-face{{font-family:'{name}';src:url(data:font/woff2;base64,{data}) format('woff2');"
                 f"font-weight:{w};{st}font-display:block;unicode-range:{fl['range']}}}")
     return out
@@ -666,7 +684,14 @@ class Gen:
 
     def signature(self, st, t):
         """The badge on its slide: it spins in like a GitHub achievement, and again on hover."""
-        svg = f'<svg viewBox="0 0 100 100" role=img aria-label="Your {e(st["year"])} signature badge">{self.signature_body(st)}</svg>'
+        # the guilloche turns slowly forever: as a <g> inside the SVG, Firefox redraws the whole badge every frame (see decor()),
+        # so the slide stacks it as its own <svg>, a plain element every engine can rotate on the compositor
+        body = self.signature_body(st)
+        i = body.index("<g class=gl>")
+        j = body.index("</g>", i) + 4
+        lay = lambda inner, cls="": f'<svg{cls} viewBox="0 0 100 100" aria-hidden=true>{inner}</svg>'
+        svg = (f'<svg viewBox="0 0 100 100" role=img aria-label="Your {e(st["year"])} signature badge">{body[:i]}</svg>'
+               + lay(body[i + 12:j - 4], " class=gl") + lay(body[j:]))
         return self.anim(f'<div class=sig><div class=coin>{svg}</div><i class=shine></i></div>', t)
 
     def achievements(self, items, t):
@@ -845,7 +870,7 @@ class Gen:
         body = body.replace("var(--fg)", self.fg).replace("var(--b)", b)
         fit = "slice" if spot == "full" or k in self.BAND else "meet"
         svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}" preserveAspectRatio="xMidYMid {fit}">{body}</svg>'
-        return (f'<img class="decor {spot}" alt="" src="data:image/svg+xml,{urllib.parse.quote(svg)}" '
+        return (f'<img class="decor {spot}" alt="" src="{svg_uri(svg)}" '
                 f'style="animation:{self.ambient(.4, False) if spot in ("top", "bottom", "full") else self.ambient()}">')
 
     def layout(self):
@@ -953,10 +978,11 @@ button:hover{transform:scale(1.06)}button:focus-visible{outline:3px solid var(--
   #mute{top:calc(20px + env(safe-area-inset-top))}}
 /* signature badge */
 .sig{position:relative;width:min(64vmin,320px);margin:.4em auto;perspective:900px}
-.coin{transform-style:preserve-3d}.coin svg{display:block;width:100%;overflow:visible;filter:drop-shadow(0 14px 22px #0007)}
+.coin{display:grid}.coin svg{grid-area:1/1;position:relative;display:block;width:100%;overflow:visible}  /* positioned: painted in order, not the filtered one on top */
+.coin svg:first-child{filter:drop-shadow(0 14px 22px #0007)}  /* the opaque disc: a filter over the turning layer would re-run every frame */
 .in .coin{animation:coin 2.6s cubic-bezier(.15,.75,.25,1) .3s both}.coin:hover{animation:coin2 1.4s cubic-bezier(.15,.75,.25,1)}
 @keyframes coin{from{transform:rotateY(-1440deg) scale(.4);opacity:0}15%{opacity:1}}@keyframes coin2{from{transform:rotateY(-720deg)}}
-.in .sig .gl{transform-box:fill-box;transform-origin:center;animation:spin 60s linear infinite}
+.in .sig .gl{animation:spin 60s linear infinite}
 .shine{position:absolute;inset:0;border-radius:50%;pointer-events:none;mix-blend-mode:overlay;opacity:0;
   background:linear-gradient(115deg,transparent 35%,#fff 50%,transparent 65%) -150% 0/300% 100% no-repeat}
 .in .shine{animation:shine 1.2s ease-out 2.7s}@keyframes shine{from{opacity:1}to{opacity:1;background-position:150% 0}}
@@ -1014,9 +1040,10 @@ if('mediaSession'in navigator)[['play',()=>setSound(true)],['pause',()=>setSound
 // keep the screen on while the soundtrack plays (the lock is dropped by the browser when the tab hides)
 let lock=null;async function wake(){try{lock=sound&&!document.hidden?await navigator.wakeLock?.request('screen'):(lock?.release(),null)}catch{}}
 const theme=document.querySelector('meta[name=theme-color]');
+const nf=new Intl.NumberFormat('en-US');  // toLocaleString() would build a new formatter every frame
 function count(h){const n=+h.dataset.n,t0=performance.now();
   if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
-  (function f(t){const k=Math.min(1,(t-t0)/1400),s=Math.round(n*(1-Math.pow(1-k,4))).toLocaleString('en-US');
+  (function f(t){const k=Math.min(1,(t-t0)/1400),s=nf.format(Math.round(n*(1-Math.pow(1-k,4))));
     if(h.textContent!==s)h.textContent=s;if(k<1)requestAnimationFrame(f)})(t0)}
 let active=null,settled=false,st;  // settled turns true when the loading screen is dismissed
 // a slide animates in only once scrolling has stopped, so the swipe itself never competes with text animation
@@ -1050,7 +1077,9 @@ document.documentElement.classList.add('loading');
   Promise.all([Promise.race([Promise.all(jobs),wait(8000)]),wait(1200)]).then(()=>{load.classList.add('ready');
     load.querySelector('p').textContent='Ready when you are'})}
 function begin(){if(!load.classList.contains('ready')||load.classList.contains('done'))return;
-  load.classList.add('done');document.documentElement.classList.remove('loading');setSound(true);settle()}
+  load.classList.add('done');document.documentElement.classList.remove('loading');setSound(true);settle();
+  // once faded out, take it out of rendering: hidden, its record still spun and cost a style update every frame on every slide
+  setTimeout(()=>load.style.display='none',750)}
 load.onclick=begin;
 // Save image: the card is an SVG, so serialize it with the embedded fonts and rasterize it: exactly what's on screen.
 document.getElementById('save').onclick=async ev=>{
@@ -1074,17 +1103,21 @@ share.onclick=async()=>{const url=location.href.split('#')[0];
   try{await navigator.clipboard.writeText(url);share.textContent='✓ Link copied'}catch{prompt('Copy this link',url)}
   setTimeout(()=>share.textContent='↗ Share',2000)};
 // SVG text can't wrap or ellipsize: once fonts are in, shrink data-fs text to fit, then trim data-w text with an ellipsis.
+// Each shrink runs in rounds: measure every item, then resize the ones still too big. Measuring right after a resize forces a
+// synchronous layout of the whole page, so one item at a time cost a layout per step per item; a round costs one in total.
+function rounds(items,big,step){while((items=items.filter(big)).length)items.forEach(step)}
 function fit(){
-  document.querySelectorAll('textPath[data-unit]').forEach(tp=>{const u=tp.dataset.unit;tp.textContent=u;
-    const w=tp.parentNode.getComputedTextLength();if(w)tp.textContent=u.repeat(Math.max(1,Math.floor(804/w)))});
+  const tps=[...document.querySelectorAll('textPath[data-unit]')];tps.forEach(tp=>tp.textContent=tp.dataset.unit);
+  tps.map(tp=>tp.parentNode.getComputedTextLength()).forEach((w,i)=>{if(w)tps[i].textContent=tps[i].dataset.unit.repeat(Math.max(1,Math.floor(804/w)))});
   // headlines: shrink until the longest word fits (wide fonts would otherwise overflow or split words)
-  document.querySelectorAll('section h1').forEach(h=>{h.classList.add('fit');let f=parseFloat(getComputedStyle(h).fontSize);
-    const w=h.closest('section>div').clientWidth;
-    while(f>20&&h.scrollWidth>w+1){f*=.93;h.style.fontSize=f.toFixed(1)+'px'}h.classList.remove('fit')});
-  document.querySelectorAll('text[data-fs]').forEach(t=>{const w=+t.dataset.fs;let f=+t.getAttribute('font-size');
-    while(f>(+t.dataset.min||14)&&t.getComputedTextLength()>w){f*=.94;t.setAttribute('font-size',f.toFixed(1))}});
-  document.querySelectorAll('text[data-w]').forEach(t=>{const w=+t.dataset.w;let s=t.textContent;
-    while(s&&t.getComputedTextLength()>w){s=s.slice(0,-1);t.textContent=s.trimEnd()+'…'}})}
+  const hs=[...document.querySelectorAll('section h1')];hs.forEach(h=>h.classList.add('fit'));
+  rounds(hs.map(h=>({h,f:parseFloat(getComputedStyle(h).fontSize),w:h.closest('section>div').clientWidth})),
+    x=>x.f>20&&x.h.scrollWidth>x.w+1,x=>{x.f*=.93;x.h.style.fontSize=x.f.toFixed(1)+'px'});
+  hs.forEach(h=>h.classList.remove('fit'));
+  rounds([...document.querySelectorAll('text[data-fs]')].map(t=>({t,w:+t.dataset.fs,f:+t.getAttribute('font-size'),min:+t.dataset.min||14})),
+    x=>x.f>x.min&&x.t.getComputedTextLength()>x.w,x=>{x.f*=.94;x.t.setAttribute('font-size',x.f.toFixed(1))});
+  rounds([...document.querySelectorAll('text[data-w]')].map(t=>({t,w:+t.dataset.w,s:t.textContent})),
+    x=>x.s&&x.t.getComputedTextLength()>x.w,x=>{x.s=x.s.slice(0,-1);x.t.textContent=x.s.trimEnd()+'…'})}
 let tgt=null;  // pending target while a smooth scroll runs, so quick taps queue up instead of being lost
 function go(d){
   const i=tgt??secs.reduce((b,s,j)=>Math.abs(s.getBoundingClientRect().top)<Math.abs(secs[b].getBoundingClientRect().top)?j:b,0),t=secs[i+d];
@@ -1316,7 +1349,8 @@ def render(s, year, media=None, seed=None, month=None):
     if not month and len(s["years"]) >= 20:  # a month has the Time Traveller badge instead
         lo, hi = s["years"][0] // 10, s["years"][-1] // 10
         lo = max(lo, hi - 9)  # ten decades at most; older outliers fold into the first
-        dec = [sum(1 for y in s["years"] if max(lo, y // 10) == d) for d in range(lo, hi + 1)]
+        per = Counter(max(lo, y // 10) for y in s["years"])
+        dec = [per[d] for d in range(lo, hi + 1)]
         slides.append(("decade", "Time machine", [
             lambda t: g.headline(str(s["median_year"]), t), lambda t: g.text("is the median year of the music you played", t),
             lambda t: g.chart(dec, [f"{d * 10 % 100:02d}s" for d in range(lo, hi + 1)], t),
