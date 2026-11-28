@@ -9,7 +9,8 @@ Config via env vars (each source optional, set at least one of LB/Last.fm):
 Usage: python3 wrapped.py [--year 2026] [--month 11] [--out wrapped]
 Output is a self-contained folder (index.html + media/) - zip it or put it on any static host to share.
 """
-import argparse, base64, hashlib, json, os, secrets, sys, time, urllib.parse, urllib.request
+import argparse, base64, hashlib, heapq, json, os, secrets, sys, time, urllib.parse, urllib.request
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -109,6 +110,18 @@ def past(listens_before, prev_start):
         if l["ts"] >= prev_start and l["artist"]:
             prev.setdefault(k, [l["artist"], 0])[1] += 1
     return {"last": last, "prev": prev}
+
+
+def pasts(listens, periods):
+    """{(start, prev_start): past(listens before start, prev_start)} for each (start, prev_start), from one pass over sorted listens
+    instead of one pass per period."""
+    out, last, i, ts = {}, {}, 0, lambda l: l["ts"]
+    for start, prev_start in sorted(set(periods)):
+        for l in listens[i:(j := bisect_left(listens, start, i, key=ts))]:
+            last[key(l["artist"])[0]] = l["ts"]  # sorted: the latest listen so far is the last one
+        i = j
+        out[start, prev_start] = {"last": dict(last), "prev": past(listens[bisect_left(listens, prev_start, 0, i, key=ts):i], prev_start)["prev"]}
+    return out
 
 
 def past_cached(name, fetch, prev_start):
@@ -226,11 +239,27 @@ def sequence(listens):
     return out
 
 
+_LIB = (None, None)
+
+
+def library_index(library):
+    """Lookups and stats over the library, built once per library list: backfill reuses one library for every period."""
+    global _LIB
+    if _LIB[0] is not library:  # holding a reference keeps the identity check sound
+        _LIB = (library, {"by_key": {key(s.get("artist"), s.get("title")): s for s in library},
+                          "by_id": {s["id"]: s for s in library},
+                          "top": heapq.nlargest(5, library, key=lambda s: s.get("playCount", 0)),
+                          "starred": sum(1 for s in library if s.get("starred")),
+                          "never": sum(1 for s in library if not s.get("playCount"))})
+    return _LIB[1]
+
+
 def compute(listens, library, last=None, prev=None, start=None, end=None):
     """last: {artist key: last listen ts before the period}, prev: {artist key: [name, plays]} in the previous period
     (both from past()), start/end: the period's first and last second (comebacks, and the pace of one still running)."""
     last, prev = last or {}, prev or {}
-    lib = {key(s.get("artist"), s.get("title")): s for s in library}
+    idx = library_index(library)
+    lib = idx["by_key"]
     secs, genres = 0, Counter()
     for l in listens:
         l["song"] = lib.get(key(l["artist"], l["title"]))
@@ -241,42 +270,49 @@ def compute(listens, library, last=None, prev=None, start=None, end=None):
     artists = Counter(l["artist"] for l in listens if l["artist"])
     tracks = Counter((l["title"], l["artist"]) for l in listens if l["title"])
     albums = Counter((l["album"], l["artist"]) for l in listens if l["album"])
-    new = [(a, n) for a, n in artists.most_common() if key(a)[0] not in last]
+    akey = {a: key(a)[0] for a in artists}
+    new = [(a, n) for a, n in artists.most_common() if akey[a] not in last]
     seq = sequence(listens)
     first_ts = {}
     for l in listens:
         first_ts.setdefault(key(l["artist"])[0], l["ts"])
     start = start or (listens[0]["ts"] if listens else 0)
     # comeback: heard before, then over a year of silence before this period
-    back = sorted(((a, n, (first_ts[key(a)[0]] - last[key(a)[0]]) / 86400) for a, n in artists.most_common()
-                   if key(a)[0] in last and start - last[key(a)[0]] >= 365 * 86400), key=lambda x: -x[1])
-    cur = {key(a)[0]: (a, n) for a, n in artists.items()}
+    back = sorted(((a, n, (first_ts[akey[a]] - last[akey[a]]) / 86400) for a, n in artists.most_common()
+                   if akey[a] in last and start - last[akey[a]] >= 365 * 86400), key=lambda x: -x[1])
+    cur = {akey[a]: (a, n) for a, n in artists.items()}
     rising = sorted(((a, prev[k][1], n) for k, (a, n) in cur.items() if k in prev and n > prev[k][1]), key=lambda x: x[1] - x[2])
     fading = sorted(((nm, p, cur.get(k, (0, 0))[1]) for k, (nm, p) in prev.items() if p > cur.get(k, (0, 0))[1]), key=lambda x: x[2] - x[1])
     years = sorted(int(l["song"]["year"]) for l in listens if l["song"] and l["song"].get("year"))
     fmts = Counter((l["song"].get("suffix") or "?").lower() for l in listens if l["song"])
     rates = [l["song"]["bitRate"] for l in listens if l["song"] and l["song"].get("bitRate")]
-    months = [sum(1 for l in listens if l["when"].month == m) for m in range(1, 13)]
-    hours = [sum(1 for l in listens if l["when"].hour == h) for h in range(24)]
+    by_month = Counter(l["when"].month for l in listens)
+    by_hour = Counter(l["when"].hour for l in listens)
+    months, hours = [by_month[m] for m in range(1, 13)], [by_hour[h] for h in range(24)]
+    by_day = Counter(l["when"].weekday() for l in listens)
     top_day = days.most_common(1)[0] if days else None
-    lib_top = sorted(library, key=lambda s: -s.get("playCount", 0))[:5]
-    by_id = {s["id"]: s for s in library}
+    lib_top, by_id = idx["top"], idx["by_id"]
+    known = [l for l in listens if l["song"]]
 
-    def pick(pred=lambda l: True):
+    def pick(pred=None):
         """Most-played library song among listens matching pred."""
-        c = Counter(l["song"]["id"] for l in listens if l["song"] and pred(l))
+        c = Counter(l["song"]["id"] for l in known if pred is None or pred(l))
         return by_id[c.most_common(1)[0][0]] if c else None
 
     first = lambda c: c.most_common(1)[0][0] if c else None
+    # hoisted out of the pick() predicates below, which run once per listen
+    top_album, top_genre = first(albums), first(genres)
+    mid_decade = years[len(years) // 2] // 10 if years else None
+    ses_ids = seq["session"]["ids"] if seq["session"] else ()
     top_artist, second = (artists.most_common(2) + [(None, 0)] * 2)[:2]
     peak_m, peak_h = months.index(max(months)) + 1, hours.index(max(hours))
     songs = {
         "intro": pick(), "track": pick(), "summary": pick(), "minutes": pick(),
         "artist": pick(lambda l: l["artist"] == top_artist[0]),
-        "album": pick(lambda l: (l["album"], l["artist"]) == first(albums)),
+        "album": pick(lambda l: (l["album"], l["artist"]) == top_album),
         "explore": pick(lambda l: l["artist"] == second[0]),
         "new": pick(lambda l: new and l["artist"] == new[0][0]),
-        "genre": pick(lambda l: first(genres) in genres_of(l["song"])),
+        "genre": pick(lambda l: top_genre in genres_of(l["song"])),
         "month": pick(lambda l: l["when"].month == peak_m),
         "hour": pick(lambda l: l["when"].hour == peak_h),
         "streak": pick(lambda l: top_day and l["when"].date() == top_day[0]),
@@ -286,8 +322,8 @@ def compute(listens, library, last=None, prev=None, start=None, end=None):
         "loyalty": pick(lambda l: l["artist"] == top_artist[0]),
         "comeback": pick(lambda l: back and l["artist"] == back[0][0]),
         "rising": pick(lambda l: rising and l["artist"] == rising[0][0]),
-        "decade": pick(lambda l: years and (l["song"].get("year") or 0) // 10 == years[len(years) // 2] // 10),
-        "session": pick(lambda l: seq["session"] and id(l) in seq["session"]["ids"]),
+        "decade": pick(lambda l: years and (l["song"].get("year") or 0) // 10 == mid_decade),
+        "session": pick(lambda l: id(l) in ses_ids),
         "loop": pick(lambda l: seq["loop"] and (l["title"], l["artist"]) == (seq["loop"]["title"], seq["loop"]["artist"])),
         "segue": pick(lambda l: seq["segue"] and l["artist"] == seq["segue"][0][1]),
         "fling": pick(lambda l: seq["fling"] and (l["title"], l["artist"]) == (seq["fling"]["title"], seq["fling"]["artist"])),
@@ -300,10 +336,10 @@ def compute(listens, library, last=None, prev=None, start=None, end=None):
         "n_artists": len(artists), "n_tracks": len(tracks), "n_albums": len(albums),
         "new": new[:10], "n_new": len(new), "genres": genres.most_common(8), "n_genres": len(genres),
         "months": months, "hours": hours, "peak_month": peak_m, "peak_hour": peak_h,
-        "weekdays": [sum(1 for l in listens if l["when"].weekday() == d) for d in range(7)],
+        "weekdays": [by_day[d] for d in range(7)],
         "streak": longest_streak(days), "active_days": len(days), "top_day": top_day,
-        "lib_songs": len(library), "lib_starred": sum(1 for s in library if s.get("starred")),
-        "lib_top": lib_top, "never_played": sum(1 for s in library if not s.get("playCount")),
+        "lib_songs": len(library), "lib_starred": idx["starred"],
+        "lib_top": lib_top, "never_played": idx["never"],
         "songs": songs, **seq,
         "loyalty": top5 / len(listens) if listens else 0,
         "comebacks": back[:6], "rising": rising[:5], "fading": fading[:5],
@@ -416,10 +452,12 @@ def backfill(env, site, mode, library, nd, seed=None):
     if not listens:
         return print("backfill: no listens before this month")
     todo, empty = [], []
+    ts = lambda l: l["ts"]  # listens are sorted (merge()), so each period is one slice
     for y, m in missing(site, listens[0]["ts"], mode):
         start, end = period_range(y, m)
-        inside = [l for l in listens if start <= l["ts"] <= end]
+        inside = listens[bisect_left(listens, start, key=ts):bisect_right(listens, end, key=ts)]
         (todo if inside else empty).append((y, m, start, inside))
+    priors = pasts(listens, [(start, prev_start(y, m)) for y, m, start, _ in todo])
     os.makedirs(CACHE, exist_ok=True)
     json.dump({"first": listens[0]["ts"], "empty": [slug(y, m) for y, m, *_ in empty]}, open(path, "w"))
     print(f"backfill: building {len(todo)} past recaps" + (f", skipping {len(empty)} without listens" if empty else ""))
@@ -428,7 +466,7 @@ def backfill(env, site, mode, library, nd, seed=None):
             old = json.load(open(os.path.join(site, slug(y, m), "meta.json"))).get("seed")
         except (OSError, ValueError):
             old = None
-        prior = past((l for l in listens if l["ts"] < start), prev_start(y, m))
+        prior = priors[start, prev_start(y, m)]
         build(y, m, inside, prior, library, nd, os.path.join(site, slug(y, m)), seed if seed is not None else old)
         build_index(site)  # each one shows up on the overview as soon as it's done
 
