@@ -1,6 +1,6 @@
 """Static server for /data/site: byte ranges (iOS Safari won't play audio without them, seeking needs them),
 cached media, revalidated pages. ponytail: stdlib server, fine for a personal recap; put a reverse proxy in front for TLS."""
-import functools, http.server, io, os, re, sys
+import email.utils, functools, gzip, http.server, io, os, re, sys
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -11,6 +11,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def send_head(self):
+        if "gzip" in self.headers.get("Accept-Encoding", "") and not self.headers.get("Range"):
+            gz = self.send_gzip()
+            if gz is not False:  # None: answered with a 304, nothing more to send
+                return gz
         m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
         path = self.translate_path(self.path)
         if not m or not any(m.groups()) or not os.path.isfile(path):
@@ -34,6 +38,43 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(end - start + 1))
         self.end_headers()
         return f
+
+    def send_gzip(self):
+        """Pages, overviews and meta.json gzipped (a recap page shrinks ~60%: fonts, SVG and markup compress well).
+        False for anything else, which the plain handler serves as before."""
+        path = self.translate_path(self.path)
+        if os.path.isdir(path) and self.path.split("?")[0].endswith("/"):
+            path = os.path.join(path, "index.html")
+        if not path.endswith(GZIP_TYPES) or not os.path.isfile(path):
+            return False
+        st = os.stat(path)
+        ims = self.headers.get("If-Modified-Since")
+        try:
+            if ims and int(st.st_mtime) <= email.utils.parsedate_to_datetime(ims).timestamp():
+                self.send_response(304)
+                self.end_headers()
+                return None
+        except (TypeError, ValueError, IndexError, OverflowError):
+            pass
+        body = gzipped(path, st.st_mtime_ns, st.st_size)
+        self.send_response(200)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Last-Modified", self.date_time_string(st.st_mtime))
+        self.end_headers()
+        return io.BytesIO(body)
+
+
+GZIP_TYPES = (".html", ".json", ".css", ".js", ".svg")
+
+
+@functools.lru_cache(maxsize=64)
+def gzipped(path, mtime_ns, size):
+    """Compressed once per version of a file: pages are rebuilt in place, so the mtime and size key the cache."""
+    with open(path, "rb") as f:
+        return gzip.compress(f.read(), 6)
 
 
 class Server(http.server.ThreadingHTTPServer):
