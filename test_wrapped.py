@@ -137,3 +137,15 @@ for i in range(60):
         ET.fromstring(urllib.parse.unquote(uri)); n += 1
 assert n > 60, n
 print("decor ok")
+# a 200 with an empty body (ListenBrainz hiccup) is retried, not fatal
+import http.server, threading
+bodies = [b"", b'{"ok": 1}']
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = bodies.pop(0); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+wrapped.time.sleep = lambda s: None
+assert wrapped.get(f"http://127.0.0.1:{srv.server_port}/") == {"ok": 1} and not bodies
+srv.shutdown()
+print("retry ok")

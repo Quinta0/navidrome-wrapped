@@ -9,7 +9,7 @@ Config via env vars (each source optional, set at least one of LB/Last.fm):
 Usage: python3 wrapped.py [--year 2026] [--month 11] [--out wrapped]
 Output is a self-contained folder (index.html + media/) - zip it or put it on any static host to share.
 """
-import argparse, base64, hashlib, heapq, json, os, secrets, sys, time, urllib.parse, urllib.request
+import argparse, base64, hashlib, heapq, http.client, json, os, secrets, sys, time, urllib.parse, urllib.request
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from datetime import datetime, timedelta
@@ -32,6 +32,11 @@ def get(url, headers=None, raw=False):
                 time.sleep(int(e.headers.get("X-RateLimit-Reset-In") or 2 ** attempt))
                 continue
             raise
+        except (ValueError, OSError, http.client.HTTPException) as e:  # empty/garbled body, dropped connection, timeout
+            if attempt == 4:
+                raise
+            print(f"  retrying {url.split('?')[0]}: {e!r}", file=sys.stderr)
+            time.sleep(2 ** attempt)
 
 
 def key(artist, title=""):
