@@ -1,0 +1,139 @@
+from datetime import date, datetime
+from design import Gen, contrast, render
+from wrapped import compute, longest_streak, merge
+
+ts = int(datetime(2026, 3, 1, 20).timestamp())
+lb = [{"ts": ts, "artist": "A", "title": "Song", "album": "X", "secs": 200},
+      {"ts": ts + 86400, "artist": "B", "title": "Other", "album": "Y", "secs": None}]
+fm = [{"ts": ts + 30, "artist": "a", "title": "song ", "album": "X", "secs": None}]  # cross-scrobble dupe
+
+listens = merge(lb, fm)
+assert len(listens) == 2, listens
+assert longest_streak([date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 4)]) == 2
+
+lib = [{"id": "s1", "artist": "B", "title": "Other", "duration": 100, "genre": "Rock;Pop", "playCount": 3, "starred": "x"}]
+s = compute(listens, lib, last={"a": 0})
+assert s["plays"] == 2 and s["minutes"] == 5  # 200s + 100s from navidrome
+assert dict(s["genres"]) == {"Rock": 1, "Pop": 1}
+assert s["streak"] == 2 and s["lib_starred"] == 1
+assert s["new"] == [("B", 1)] and s["n_new"] == 1  # A was heard before the year
+assert s["songs"]["new"]["id"] == "s1" and s["songs"]["artist"] is None  # A isn't in the library
+page = render(s, 2026, {"new": {"title": "Other", "artist": "B", "audio": "media/s1.mp3", "cover": "media/s1.jpg"}})
+assert 'data-n="5"' in page and 'data-audio="media/s1.mp3"' in page and "artists discovered" in page and "Top Artists" in page
+# designs: reproducible by seed, different across seeds, always readable
+assert render(s, 2026, seed=42) == render(s, 2026, seed=42)
+assert len({render(s, 2026, seed=i) for i in range(30)}) == 30
+for i in range(300):
+    g = Gen(i)
+    assert all(contrast(c, g.fg) >= 5 for pair in g.palette for c in pair), (i, g.palette)
+    assert contrast(g.card["accent"], g.card["ink"]) >= 3, i
+assert "design seed 7" in render(s, 2026, seed=7)
+assert {Gen(i).card["layout"] for i in range(200)} >= {"polaroid", "type"}
+for i in range(120):  # every roster entry gets drawn somewhere in here; they must all render
+    render(s, 2026, seed=i)
+nov = render(s, 2026, seed=1, month=11)
+assert "Your November 2026 in music" in nov and "song of the month" in nov and "peak month" not in nov and "data-year=2026-11" in nov
+print("ok")
+# order-based and history-based slides
+from wrapped import past, prev_start, sequence
+t0 = int(datetime(2026, 5, 1, 21).timestamp())
+seq = [{"ts": t0 + i * 200, "artist": a, "title": t, "album": "", "secs": 200}
+       for i, (a, t) in enumerate([("A", "x")] * 4 + [("B", "y"), ("C", "z")] * 3)]
+seq += [{"ts": t0 + 86400 * d, "artist": "F", "title": "fling", "album": "", "secs": 200} for d in (2, 2.1, 3, 4, 5)]
+seq += [{"ts": t0 + 86400 * 30, "artist": "Old", "title": "o", "album": "", "secs": 200}]
+for l in seq:
+    l["when"] = datetime.fromtimestamp(l["ts"])
+q = sequence(seq)
+assert q["loop"]["n"] == 4 and q["loop"]["title"] == "x"
+assert q["session"]["plays"] == 10 and q["session"]["path"] == ["A", "B", "C"], q["session"]
+assert q["segue"] == (("B", "C"), 3), q["segue"]
+assert q["fling"]["title"] == "fling" and q["fling"]["n"] == 5
+hist = [{"ts": t0 - 400 * 86400, "artist": "Old"}, {"ts": t0 - 20 * 86400, "artist": "B"}, {"ts": t0 - 19 * 86400, "artist": "Gone"}]
+p = past(hist, prev_start(2026, 5))
+assert p["last"]["old"] == t0 - 400 * 86400 and p["prev"] == {"b": ["B", 1], "gone": ["Gone", 1]}, p
+assert prev_start(2026, 1) == int(datetime(2025, 12, 1).timestamp()) and prev_start(2026) == int(datetime(2025, 1, 1).timestamp())
+lib2 = [{"id": "x", "artist": "A", "title": "x", "year": 1984, "suffix": "flac", "bitRate": 900},
+        {"id": "y", "artist": "B", "title": "y", "year": 2001, "suffix": "mp3", "bitRate": 320}]
+s2 = compute([dict(l) for l in seq], lib2, p["last"], p["prev"], int(datetime(2026, 5, 1).timestamp()))
+assert [a for a, *_ in s2["comebacks"]] == ["Old"] and s2["rising"][0][0] == "B" and s2["fading"] == [("Gone", 1, 0)]
+assert s2["median_year"] == 1984 and s2["lossless"] == 4 / 7 and s2["bitrate"] == 651, (s2["median_year"], s2["lossless"], s2["bitrate"])
+assert abs(s2["loyalty"] - 1) < 1e-9  # 5 artists: all of them are the top 5
+page = render(s2, 2026, seed=3, month=5)
+for txt in ("On a loop", "rabbit hole", "favourite segue", "The fling", "The comeback", "Since last month", "class=guess"):
+    assert txt in page, txt
+from design import mood, rank_of, achievements, TIME_RANKS, EXPLORE_RANKS
+assert rank_of(0, TIME_RANKS) == 0 and rank_of(60000, TIME_RANKS) == 4 and rank_of(10 ** 6, TIME_RANKS) == 5 and rank_of(150, EXPLORE_RANKS) == 2
+earned = {n: tier for n, _, _, tier, _ in achievements(s2)}
+assert earned == {"Ride or Die": 2, "Audiophile": 0}, earned  # all plays on the top 5: gold; 4/7 lossless: bronze; 7 years: no traveller
+nov = render(s2, 2026, seed=3, month=5)
+assert "Badges earned" in nov and "2 of 11" in nov and "class=emb" not in nov  # monthly: achievements, no rank emblems
+assert not any(x in nov for x in ("Loyalty score", "Audiophile check", "Time machine", "Navidrome library"))  # badges cover these; library is all-time
+yr = render(s2, 2026, seed=3)
+assert yr.count("class=emb") == 2 and "Badges earned" not in yr and "Next: <b>Daily Commuter</b>" in yr
+assert "Loyalty score" in yr and "Audiophile check" in yr and yr.count("CASUAL LISTENER") == 2  # slide emblem + card emblem
+assert "Your signature" in yr and "class=stamp" in yr and "class=coin" in yr and "Your signature" not in nov  # year only: badge slide + card stamp
+assert nov.count("CASUAL LISTENER") == 0 and 'viewBox="0 0 400 712"' in yr and 'viewBox="0 0 400 660"' in nov
+s3 = compute([dict(l) for l in seq], lib2, p["last"], p["prev"], int(datetime(2026, 5, 1).timestamp()), int(datetime(2026, 6, 1).timestamp()) - 1)
+assert abs(s3["trend"] - (16 / 2 - 1)) < 1e-9, s3["trend"]  # 16 plays vs 2 in April, May is over
+assert "Put another way" in render(s3, 2026, seed=3, month=5) and "neighbours" in mood(7.5, "month", False)
+assert mood(-.3, "year", True).startswith("You’re on pace to listen 30% less than last year.")
+print("new slides ok")
+# overview: year card first, months newest first, recaps without meta.json still listed
+import json, os, re, tempfile
+from wrapped import build_index
+site = tempfile.mkdtemp()
+for slug, meta in (("2026", {"minutes": 34011, "artist": "A&B", "partial": True, "seed": 7,
+                            "ranks": [[2, "Headphone Regular", "headphones"], [0, "Homebody", "compass"]]}), ("2026-10", None),
+                   ("2026-11", {"minutes": 900, "badges": [["Night Owl", 250, "moon", 0], ["On Fire", 10, "flame", 1]]}),
+                   ("2026-09", {"badges": [["Night Owl", 250, "moon", 2]]})):
+    os.makedirs(f"{site}/{slug}")
+    open(f"{site}/{slug}/index.html", "w").write("x")
+    if meta:
+        json.dump(meta, open(f"{site}/{slug}/meta.json", "w"))
+build_index(site)
+idx = open(f"{site}/index.html").read()
+assert idx.index('href="2026/"') < idx.index('href="2026-11/"') < idx.index('href="2026-10/"'), idx
+assert "34,011" in idx and "A&amp;B" in idx and "in progress" in idx and "4 recaps" in idx
+from design import year_badges
+assert sorted(year_badges([("2026-11", {"badges": [["Night Owl", 250, "moon", 0], ["On Fire", 10, "flame", 1]]}),
+                           ("2026-09", {"badges": [["Night Owl", 250, "moon", 2]]}), ("2026", {})])) == [["Night Owl", 250, "moon", 2], ["On Fire", 10, "flame", 1]]
+assert 'aria-label="Headphone Regular, rank 3 of 6"' in idx and "HOMEBODY" in idx and re.search(r'id="bg\d+-2026"', idx)
+assert idx.count('aria-label="Night Owl x3"') == 2 and 'aria-label="Night Owl"' in idx  # September's gold on the year card and on September
+print("index ok")
+# backfill: which finished periods are missing, per REFRESH mode
+import wrapped
+from wrapped import missing
+first, now = datetime(2025, 11, 15).timestamp(), datetime(2026, 2, 10)
+site = tempfile.mkdtemp()
+assert missing(site, first, "both", now) == [(2025, 11), (2025, 12), (2026, 1), (2025, None)]
+assert missing(site, first, "yearly", now) == [(2025, None)]
+os.makedirs(f"{site}/2025-12"); open(f"{site}/2025-12/index.html", "w").write("x")
+assert missing(site, first, "monthly", now) == [(2025, 11), (2025, 12), (2026, 1)]  # built before badges: rebuilt
+open(f"{site}/2025-12/meta.json", "w").write('{"badges": null}')
+assert missing(site, first, "monthly", now) == [(2025, 11), (2026, 1)]  # up to date: skipped
+# whole flow on fake history: one recap per past month, artists from earlier months aren't "new"
+hist = [{"ts": int(datetime(2025, 11, 3).timestamp()), "artist": "Old", "title": "a", "album": "x", "secs": 200},
+        {"ts": int(datetime(2025, 12, 3).timestamp()), "artist": "Old", "title": "a", "album": "x", "secs": 200},
+        {"ts": int(datetime(2025, 12, 4).timestamp()), "artist": "Fresh", "title": "b", "album": "y", "secs": 200}]
+wrapped.history = lambda env, start, end: [dict(l) for l in hist if start <= l["ts"] <= end]
+wrapped.CACHE = tempfile.mkdtemp()
+site = tempfile.mkdtemp()
+wrapped.backfill(lambda k: None, site, "monthly", [], None, seed=1)
+built = sorted(x for x in os.listdir(site) if os.path.isdir(f"{site}/{x}"))
+assert built == ["2025-11", "2025-12"], built  # months without listens get no recap
+dec = open(f"{site}/2025-12/index.html").read()
+assert "New to you in December 2025" in dec and "Your biggest find: <b>Fresh</b>" in dec, "Old was heard in November"
+assert os.path.isfile(f"{site}/index.html")
+calls = []
+wrapped.history = lambda *a: calls.append(a) or []
+wrapped.backfill(lambda k: None, site, "monthly", [], None)  # all built or known empty: no history fetch at all
+assert not calls, calls
+print("backfill ok")
+# decorations are SVG images: they must be valid XML or the browser silently shows nothing
+import re as _re, urllib.parse, xml.etree.ElementTree as ET
+n = 0
+for i in range(60):
+    for uri in _re.findall(r'class="decor[^"]*" alt="" src="data:image/svg\+xml,([^"]+)"', render(s, 2026, seed=i)):
+        ET.fromstring(urllib.parse.unquote(uri)); n += 1
+assert n > 60, n
+print("decor ok")
