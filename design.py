@@ -1074,7 +1074,7 @@ document.documentElement.classList.add('loading');
     ...secs.filter(s=>s.dataset.audio).map((s,i)=>i?(player(s.dataset.audio),0):player(s.dataset.audio)._ready)];  // first song buffered, the rest just metadata
   let n=0;jobs.forEach(j=>Promise.resolve(j).finally(()=>load.querySelector('.prog i').style.width=++n/jobs.length*100+'%'));
   // at least long enough to see the record, never more than 8s even on a slow connection
-  Promise.all([Promise.race([Promise.all(jobs),wait(8000)]),wait(1200)]).then(()=>{load.classList.add('ready');
+  Promise.all([Promise.race([Promise.all(jobs),wait(8000)]),wait(1200)]).then(()=>{fitH();load.classList.add('ready');
     load.querySelector('p').textContent='Ready when you are'})}
 function begin(){if(!load.classList.contains('ready')||load.classList.contains('done'))return;
   load.classList.add('done');document.documentElement.classList.remove('loading');setSound(true);settle();
@@ -1117,7 +1117,13 @@ function fit(){
   rounds([...document.querySelectorAll('text[data-fs]')].map(t=>({t,w:+t.dataset.fs,f:+t.getAttribute('font-size'),min:+t.dataset.min||14})),
     x=>x.f>x.min&&x.t.getComputedTextLength()>x.w,x=>{x.f*=.94;x.t.setAttribute('font-size',x.f.toFixed(1))});
   rounds([...document.querySelectorAll('text[data-w]')].map(t=>({t,w:+t.dataset.w,s:t.textContent})),
-    x=>x.s&&x.t.getComputedTextLength()>x.w,x=>{x.s=x.s.slice(0,-1);x.t.textContent=x.s.trimEnd()+'…'})}
+    x=>x.s&&x.t.getComputedTextLength()>x.w,x=>{x.s=x.s.slice(0,-1);x.t.textContent=x.s.trimEnd()+'…'});fitH()}
+// a slide whose content is taller than the screen (long lists, big rings, the card on a short phone) is scaled down to fit it:
+// min-height is 100svh, so this is the height with the browser bars showing. One round: reset, read every slide, then write.
+function fitH(){const ds=secs.map(s=>s.querySelector(':scope>div'));ds.forEach(d=>d&&(d.style.zoom=d.style.width=''));
+  const ks=secs.map((s,i)=>{const c=getComputedStyle(s);return ds[i]&&(parseFloat(c.minHeight)-parseFloat(c.paddingTop)-parseFloat(c.paddingBottom)-4)/ds[i].offsetHeight});
+  ds.forEach((d,i)=>{if(ks[i]<1)d.style.zoom=ks[i]=Math.floor(ks[i]*1000)/1000,d.style.width=ks[i]*100+'%'})}  // narrower too: width-filling content (the card) would grow back
+let fw=innerWidth;addEventListener('resize',()=>{if(innerWidth!==fw)fw=innerWidth,fitH()});  // rotation, not the URL bar sliding
 let tgt=null;  // pending target while a smooth scroll runs, so quick taps queue up instead of being lost
 function go(d){
   const i=tgt??secs.reduce((b,s,j)=>Math.abs(s.getBoundingClientRect().top)<Math.abs(secs[b].getBoundingClientRect().top)?j:b,0),t=secs[i+d];
