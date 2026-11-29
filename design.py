@@ -1524,26 +1524,25 @@ main{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 .ranks{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:24px!important}.ranks span{display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px;color:var(--text-2)}
 .ranks svg{width:48px;height:48px;flex:none}
 .ach{margin-top:16px!important;font-size:14px;line-height:20px;color:var(--text-3)}
-.list{background:var(--surface);border-radius:12px;padding:8px 0;overflow:hidden}
-.row{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr) auto 20px;gap:16px;align-items:center;min-height:64px;padding:12px 24px;
-  text-decoration:none;transition:background-color 140ms var(--glide)}
-.row:focus-visible{outline-offset:-4px}
-.row+.row::before{content:"";position:absolute;top:0;left:80px;right:0;height:1px;background:var(--hair)}
-.hero:hover,.row:hover{background:var(--hover)}
-.av{width:40px;height:40px;border-radius:6px;object-fit:cover;background:var(--sunken)}
-.row b{display:flex;align-items:center;gap:12px;font-weight:500}
-.row small,.row .v small{display:block;font-size:14px;line-height:20px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.v{text-align:right;font-variant-numeric:tabular-nums}.row>svg{color:var(--text-3)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:16px}
+.card{display:flex;flex-direction:column;border-radius:12px;overflow:hidden;background:var(--surface);text-decoration:none;transition:background-color 140ms var(--glide)}
+.card:focus-visible{outline-offset:2px}
+.art{position:relative;aspect-ratio:4/3;background:linear-gradient(150deg,var(--a),var(--b))}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform 360ms var(--launch)}
+.card:hover .art img{transform:scale(1.03)}
+.art .chip{position:absolute;top:12px;left:12px}
+.card>div{padding:16px;display:flex;flex-direction:column;gap:4px}
+.card h3{font:400 28px/32px var(--serif);letter-spacing:-.005em;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.card h3 span{font:400 14px/20px var(--sans);color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.card p{margin:0;font-size:14px;line-height:20px;color:var(--text-2)}.card p b{font-weight:500;color:var(--ink)}
+.card .ach{margin:4px 0 0!important;color:var(--text-3);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hero:hover,.card:hover{background:var(--hover)}
 .empty{padding:64px 24px;margin-bottom:64px;border-radius:12px;background:var(--surface)}
 .empty h2{font:400 40px/44px var(--serif);letter-spacing:-.01em;max-width:14em}.empty p{max-width:36em;margin:16px 0 32px;color:var(--text-2)}
 footer{font-size:14px;line-height:20px;color:var(--text-3)}
 @media (max-width:639px){.intro h1{font:400 40px/44px var(--serif);letter-spacing:-.01em}.intro{margin-bottom:48px}.yr{margin-bottom:64px}
-  .hero{padding:16px;gap:16px}.hero>img{width:72px;height:72px}.row{padding:12px 16px}.row+.row::before{left:72px}.empty{padding:48px 16px}}
+  .hero{padding:16px;gap:16px}.hero>img{width:72px;height:72px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card>div{padding:12px}.card h3{flex-direction:column;gap:0;font-size:24px;line-height:28px}.empty{padding:48px 16px}}
 """
-
-CHEVRON = ('<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" '
-           'stroke-linejoin="miter" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>')
-
 
 def kanso_fonts(text):
     """Instrument Serif and Jost, inlined and cut to the subsets text needs."""
@@ -1601,12 +1600,14 @@ def index_page(recaps):
                 hero = (f'<a class="hero rv" href="{e(slug)}/" style="--i:{min(n, 6)}"><div><p class=lbl>The whole year{" so far" if m.get("partial") else ""}{chip}</p>'
                         f'{fig}{top}{ranks}{ach}</div>{img}</a>')
             else:
-                img = f'<img class=av src="{e(slug)}/{e(m["cover"])}" alt="" loading=lazy>' if m.get("cover") else "<span class=av></span>"
-                sub = " · ".join(x for x in (m.get("artist") and f"Top artist {m['artist']}", ach_text(m.get("badges"))) if x)
-                v = f'<span class=v>{mins:,}<small>minutes</small></span>' if mins is not None else "<span></span>"
-                rows += (f'<a class="row rv" href="{e(slug)}/" style="--i:{min(n, 6)}">{img}<span><b>{datetime.strptime(slug, "%Y-%m"):%B}{chip}</b>'
-                         f'<small>{e(sub)}</small></span>{v}{CHEVRON}</a>')
-        body += f'<section class=yr aria-label="{y}"><h2>{y}</h2>{hero}' + (f"<div class=list>{rows}</div>" if rows else "") + "</section>"
+                img = f'<img src="{e(slug)}/{e(m["cover"])}" alt="" loading=lazy>' if m.get("cover") else ""
+                v = f'<span>{mins:,} min</span>' if mins is not None else ""
+                top = f'<p>Top artist <b>{e(m["artist"])}</b></p>' if m.get("artist") else ""
+                ach = ach_text(m.get("badges"))
+                ach = f"<p class=ach>{e(ach)}</p>" if ach else ""
+                rows += (f'<a class="card rv" href="{e(slug)}/" style="--i:{min(n, 6)};--a:{m.get("a", "#2a2a33")};--b:{m.get("b", "#46465a")}">'
+                         f'<div class=art>{img}{chip}</div><div><h3>{datetime.strptime(slug, "%Y-%m"):%B}{v}</h3>{top}{ach}</div></a>')
+        body += f'<section class=yr aria-label="{y}"><h2>{y}</h2>{hero}' + (f"<div class=cards>{rows}</div>" if rows else "") + "</section>"
     if not recaps:
         body = ('<section class="empty mesh"><h2>Your first recap is on its way</h2><p>It\'s being built from your listening history. '
                 'This page refreshes on its own and lists it when it\'s ready.</p><div class=sweep role=progressbar aria-label="Building your first recap"></div></section>')
