@@ -90,7 +90,10 @@ h2{font:400 40px/44px var(--serif);letter-spacing:-.01em;max-width:18em}
 .steps li+li button{box-shadow:inset 0 1px 0 var(--hair)}
 .steps button:hover{color:var(--ink)}.steps b{display:block;font:500 20px/28px var(--sans)}
 .steps [aria-current] {color:var(--ink)}
-.steps p{display:none;margin:8px 0 0;max-width:34em;color:var(--text-2)}.steps [aria-current] p{display:block;animation:fd 220ms var(--launch)}
+/* the description opens and closes in place (rows 0fr to 1fr), so the list glides with the line of light instead of jumping */
+.steps .d{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 220ms var(--glide),opacity 220ms var(--glide)}
+.steps [aria-current] .d{grid-template-rows:1fr;opacity:1}
+.steps .d>span{min-height:0;overflow:hidden;max-width:34em;padding-top:8px;color:var(--text-2)}
 .sig{position:absolute;left:0;top:0;width:2px;height:20px;border-radius:1px;background:var(--light);transition:transform 220ms var(--glide)}
 .phone{display:grid;justify-items:center;gap:16px}
 .screen{position:relative;height:min(72svh,680px);aspect-ratio:390/844;border-radius:20px;overflow:hidden;background:#111314}
@@ -101,6 +104,9 @@ h2{font:400 40px/44px var(--serif);letter-spacing:-.01em;max-width:18em}
 .track a{flex:none;width:240px;scroll-snap-align:start;text-decoration:none;border-radius:2px}
 .track svg{display:block;width:100%;height:auto;transition:transform 220ms var(--glide)}.track a:hover svg{transform:translateY(-8px)}
 .track .lbl{margin-top:12px}
+/* card motion, as in the app: stickers and records turn */
+.sticker,.vinyl{transform-box:fill-box;transform-origin:center}.sticker{animation:spin 30s linear infinite}.vinyl{animation:spin 9s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
 /* numbers set large in the serif against small labels */
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 24px;margin-top:48px}
 .grid>div{padding:24px 0 32px;box-shadow:inset 0 1px 0 var(--hair)}
@@ -121,7 +127,7 @@ pre .btn{position:absolute;top:8px;right:8px;height:36px;padding:0 16px;backgrou
 .note{color:var(--text-3);margin:24px 0 0}
 footer{margin-top:96px;padding:24px 0 calc(48px + env(safe-area-inset-bottom));box-shadow:inset 0 1px 0 var(--hair);font-size:14px;line-height:20px;color:var(--text-3)}
 .js .reveal:not(.in){opacity:0}.reveal.in{animation:rv 360ms var(--launch) calc(var(--i,0) * 40ms) both}
-@media (prefers-reduced-motion:reduce){.reveal.in{animation:fd 120ms both}html{scroll-behavior:auto}}
+@media (prefers-reduced-motion:reduce){.reveal.in{animation:fd 120ms both}html{scroll-behavior:auto}.patmove,.sticker,.vinyl{animation:none!important}}
 @media (max-width:1023px){.hero{grid-template-columns:1fr;gap:48px}.hero figure{justify-self:start;width:min(100%,320px)}
   .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.split{grid-template-columns:1fr;gap:32px}}
 @media (max-width:639px){section{padding-top:64px}h2{font:400 32px/38px var(--serif);letter-spacing:-.005em}
@@ -139,10 +145,12 @@ document.querySelectorAll('[data-demo]').forEach(a=>a.onclick=ev=>{ev.preventDef
 // the top bar gets its hairline once content scrolls beneath it
 const bar=document.querySelector('.bar');addEventListener('scroll',()=>bar.classList.toggle('under',scrollY>8),{passive:true});
 // tour: picking a step moves the line of light to it, and the demo in the phone scrolls to that slide
-const fr=document.querySelector('.screen iframe'),btns=[...document.querySelectorAll('.steps button')],sig=document.querySelector('.sig');let cur=0,live=false;
+const fr=document.querySelector('.screen iframe'),btns=[...document.querySelectorAll('.steps button')],ds=btns.map(b=>b.querySelector('.d')),sig=document.querySelector('.sig');let cur=0,live=false;
 function show(){if(!live)return;try{const d=fr.contentDocument,s=d.querySelector('section.'+keys[cur]);if(s)fr.contentWindow.scrollTo({top:s.offsetTop,behavior:'smooth'})}catch{}}
-function pick(i){cur=i;btns.forEach((b,j)=>j===i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current'));
-  sig.style.transform=`translateY(${btns[i].offsetTop+36}px)`;show()}
+// the line of light goes where the title will be once the open description above it (if any) has closed
+function pick(i){const y=btns[i].offsetTop-(cur<i?ds[cur].offsetHeight-ds[i].offsetHeight:0);cur=i;
+  btns.forEach((b,j)=>j===i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current'));
+  sig.style.transform=`translateY(${y+36}px)`;show()}
 btns.forEach((b,i)=>b.onclick=()=>{pick(i);const r=fr.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)fr.scrollIntoView({behavior:'smooth',block:'nearest'})});
 fr.addEventListener('load',()=>{live=false;let d;try{d=fr.contentDocument}catch{return}
   (function go(){const L=d.getElementById('load');if(L&&L.classList.contains('ready')){L.click();live=true;setTimeout(show,300)}else setTimeout(go,200)})()});
@@ -213,7 +221,7 @@ def landing(s):
     hero, kf, _ = card(SEEDS[0], s, len(SEEDS))  # the same card again, with its own ids
     css += kf
     reveal = lambda i: f'class=reveal style="--i:{min(i, 6)}"'
-    steps = "".join(f'<li><button><span class=lbl>{i + 1:02d}</span><b>{e(t)}</b><p>{e(d)}</p></button></li>' for i, (_, t, d) in enumerate(TOUR))
+    steps = "".join(f'<li><button><span class=lbl>{i + 1:02d}</span><b>{e(t)}</b><span class=d><span>{e(d)}</span></span></button></li>' for i, (_, t, d) in enumerate(TOUR))
     gen = "".join(f'<div {reveal(i)}><span class=n>{n}</span><strong>{e(t)}</strong><p>{e(d)}</p></div>' for i, (n, t, d) in enumerate(GEN))
     feats = "".join(f'<div {reveal(i)}><strong>{e(t)}</strong><p>{e(d)}</p></div>' for i, (t, d) in enumerate(PHONE))
     modes = "".join(f'<li {reveal(i)}><code>REFRESH={m}</code><span>{d}</span></li>' for i, (m, d) in
@@ -226,7 +234,7 @@ def landing(s):
 <div class=hero><div><p class=lbl>Self-hosted · open source</p><h1>Your year in music, <span style="white-space:nowrap">self-hosted</span></h1>
 <p class=sub>An animated, Wrapped-style recap of your ListenBrainz or Last.fm history and your Navidrome library, with a design generated just for it.</p>
 <p class=cta><a class="btn primary" href="demo/{SEEDS[0]}/" data-demo>Watch a demo</a><a class="btn secondary" href="{REPO}">Get it on GitHub</a></p></div>
-<figure aria-label="A generated summary card">{hero}</figure></div>
+<figure class=c{len(SEEDS)} aria-label="A generated summary card">{hero}</figure></div>
 <section aria-labelledby=t1><h2 id=t1 class=reveal>What's in a recap</h2><p class="sub reveal">Seven of the slides, live. Pick one and the demo jumps to it.</p>
 <div class=tour><ol class=steps><i class=sig aria-hidden=true></i>{steps}</ol>
 <div class=phone><div class=screen><iframe src="demo/{SEEDS[2]}/" title="Demo recap" loading=lazy tabindex=-1></iframe></div><button class="btn secondary shuffle">Show another design</button></div></div></section>
