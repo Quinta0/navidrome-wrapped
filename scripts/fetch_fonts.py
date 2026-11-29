@@ -13,6 +13,7 @@ DISPLAY = ["Fraunces", "Recursive", "Roboto Flex", "Anybody", "Bricolage Grotesq
            "Space Grotesk"]
 BODY = ["Inter", "DM Sans", "Literata", "Manrope", "Outfit", "Figtree", "Newsreader", "Rubik", "Recursive",
         "Bricolage Grotesque", "Archivo", "Space Grotesk"]
+UI = ["Jost"]  # the overview page and the website (Kanso's interface face); never picked for a recap design
 SUBSETS = ("latin", "latin-ext")
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"  # -> woff2
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fonts")
@@ -28,7 +29,7 @@ def main():
     fams = {f["family"]: f for f in meta["familyMetadataList"]}
     os.makedirs(os.path.join(OUT, "LICENSES"), exist_ok=True)
     manifest = {}
-    for name in dict.fromkeys(DISPLAY + BODY):
+    for name in dict.fromkeys(DISPLAY + BODY + UI):
         axes = {a["tag"]: [a["min"], a["max"], a["defaultValue"]] for a in fams[name].get("axes", [])}
         tags = sorted(axes, key=lambda t: (t.isupper(), t))  # API wants lowercase axes first, each group alphabetical
         spec = name + (":" + ",".join(tags) + "@" + ",".join(f"{axes[t][0]:g}..{axes[t][1]:g}" for t in tags) if tags else "")
@@ -43,7 +44,7 @@ def main():
         lic = fetch(f"https://raw.githubusercontent.com/google/fonts/main/ofl/{slug}/OFL.txt")
         open(os.path.join(OUT, "LICENSES", f"{slug}.txt"), "wb").write(lic)
         manifest[name] = {"category": fams[name]["category"], "axes": axes, "files": files,
-                          "roles": [r for r, lst in (("display", DISPLAY), ("body", BODY)) if name in lst]}
+                          "roles": [r for r, lst in (("display", DISPLAY), ("body", BODY), ("ui", UI)) if name in lst]}
         print(f"{name}: {len(files)} files, axes {' '.join(tags) or '-'}")
     json.dump(manifest, open(os.path.join(OUT, "manifest.json"), "w"), indent=1)
 

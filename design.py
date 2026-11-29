@@ -1457,31 +1457,104 @@ def section(g, i, key, content, media, decor=True):
     return f'<section class={key} style="--a:{a};--b:{b};{g.layout()}"{attr}>{bg}{deco}<div>{content}</div>{np}</section>'
 
 
-INDEX_CSS = """
-body{margin:0;min-height:100svh;background:#0d0d0f;color:#f3f1ec;font:16px/1.4 system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
-main{max-width:960px;margin:0 auto;padding:calc(48px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom))}
-h1,.rc h2{font-family:var(--disp);font-weight:800;letter-spacing:-.03em;line-height:.9;margin:0}
-h1{font-size:clamp(56px,16vw,128px)}
-header p{opacity:.6;margin:.8em 0 2.4em}
-.yr{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:12px;margin-bottom:28px}
-.rc{position:relative;overflow:hidden;container-type:inline-size;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;padding:92px 16px 16px;
-  border-radius:20px;color:var(--fg);text-decoration:none;background:linear-gradient(150deg,var(--a),var(--b));
-  animation:up .6s cubic-bezier(.2,.9,.3,1) calc(var(--i) * 60ms) both;transition:transform .2s}
-.rc:hover{transform:translateY(-3px)}.rc:active{transform:scale(.97)}.rc:focus-visible{outline:3px solid #f3f1ec;outline-offset:3px}
-.rc h2{font-size:min(34px,18cqi);position:relative}.rc small{opacity:.75;position:relative}.rc p{margin:0;position:relative}.rc b{font-size:1.15em}
-.rc img{position:absolute;top:14px;right:14px;width:64px;height:64px;border-radius:50%;object-fit:cover;box-shadow:0 6px 20px #0006}
-.rc i{position:absolute;top:14px;left:14px;font:600 11px system-ui;text-transform:uppercase;letter-spacing:.1em;padding:4px 8px;border-radius:99px;
-  background:color-mix(in srgb,var(--fg) 18%,transparent)}
-.rc.big{grid-column:1/-1;min-height:260px;padding:24px}.rc.big h2{font-size:clamp(64px,17vw,150px)}
-.rc.big img{width:min(30%,200px);height:auto;aspect-ratio:1;top:24px;right:24px;border-radius:16px;rotate:4deg}
-.bd{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px!important}.bd svg{width:22px;height:22px;filter:drop-shadow(0 2px 3px #0005)}
-.rc.big .bd svg{width:34px;height:34px}
-.em{display:flex;gap:10px;margin-top:10px!important}.em svg{width:84px;height:84px;filter:drop-shadow(0 6px 12px #0006)}
-.empty{opacity:.7;font-size:18px}
-footer{margin-top:8px;opacity:.6;font-size:14px}footer a{color:inherit;text-underline-offset:3px}footer a:hover{opacity:1}
-@keyframes up{from{opacity:0;transform:translateY(24px)}}
-@media (prefers-reduced-motion:reduce){.rc{animation:none;transition:none}}
+# Kanso (the design language of the overview and the website): warm paper, ink, and one paint (Structural blue) used only
+# as light: focus ring, active line, sweep. Recap slides keep their own generated designs.
+# --light is the paint as a thin line: Structural #1C4286 on paper; its dark paint-text #97ACC8 on ink, since #1C4286 on
+# black is under 3:1 and a focus ring or active line has to be seen.
+KANSO_CSS = """
+:root{color-scheme:light;--canvas:#FDFBF2;--surface:#FFFFFF;--sunken:#FAF6E4;--highlight:#F5ECC2;--ink:#111314;--text-2:#34454C;
+  --text-3:#606D71;--hair:#E1DFD7;--strong:#848E8E;--light:#1C4286;--hover:#FAF6E4;--mesh-o:.06;
+  --mesh:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M2 1.5v5h5' fill='none' stroke='%231C4286'/%3E%3C/svg%3E");
+  --serif:'Instrument Serif','Libre Caslon Display',Georgia,serif;--sans:Jost,'Futura PT','Avenir Next',system-ui,sans-serif;
+  --mono:'Geist Mono','SF Mono',ui-monospace,Menlo,monospace;
+  --launch:cubic-bezier(.2,.8,.2,1);--glide:cubic-bezier(.4,0,.2,1);--brake:cubic-bezier(.4,0,1,1);--m:64px;--bonnet:128px}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--canvas:#111314;--surface:#171C1E;--sunken:#1D2428;--highlight:#242E33;
+  --ink:#FCFAF0;--text-2:#B6BFC1;--text-3:#A1A39A;--hair:#2A2D2E;--strong:#64696A;--light:#97ACC8;--hover:#242E33;--mesh-o:.14;
+  --mesh:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M2 1.5v5h5' fill='none' stroke='%2397ACC8'/%3E%3C/svg%3E")}}
+@media (max-width:1023px){:root{--m:40px}}@media (max-width:639px){:root{--m:20px;--bonnet:48px}}
+*,::before,::after{box-sizing:border-box}
+html{background:var(--canvas);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--canvas);color:var(--ink);font:400 16px/24px var(--sans);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-weight:400;margin:0}a{color:inherit}
+:focus-visible{outline:2px solid var(--light);outline-offset:2px}
+.wrap{max-width:1200px;margin:0 auto;padding:0 var(--m)}
+.top{height:64px;display:flex;align-items:center;justify-content:space-between;gap:24px;font:500 17px/24px var(--sans)}
+.top a{text-decoration:none}
+.lbl{font:500 11px/16px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);margin:0}
+.chip{display:inline-block;font:500 11px/16px var(--sans);letter-spacing:.14em;text-transform:uppercase;padding:3px 7px;border-radius:2px;
+  background:var(--highlight);color:var(--ink);font-style:normal;white-space:nowrap}
+.num{font-variant-numeric:tabular-nums}
+.link{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 24px;border-radius:999px;border:0;
+  font:500 13px/16px var(--sans);letter-spacing:.02em;text-decoration:none;cursor:pointer;background:none;color:var(--ink);
+  transition:background-color 140ms var(--glide),transform 80ms var(--glide)}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:var(--ink);color:var(--canvas)}.btn.primary:hover{background:color-mix(in srgb,var(--ink) 94%,var(--canvas))}
+.btn.secondary{box-shadow:inset 0 0 0 1px var(--strong)}.btn.secondary:hover{background:var(--hover)}
+@media (max-width:639px){.btn.primary{height:56px}}
+/* Mesh: L strokes in an 8px lattice, plus a 4px one near the far edge, so the tension grows across the surface.
+   ponytail: density by two masked layers, not a true gradient of stroke weight; enough at 6% opacity */
+.mesh{position:relative;isolation:isolate}
+.mesh::before,.mesh::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;opacity:var(--mesh-o);
+  background:var(--mesh) 0 0/8px 8px;-webkit-mask:linear-gradient(100deg,#0000 15%,#000);mask:linear-gradient(100deg,#0000 15%,#000)}
+.mesh::after{background-size:4px 4px;-webkit-mask:linear-gradient(100deg,#0000 60%,#000);mask:linear-gradient(100deg,#0000 60%,#000)}
+/* page-level progress: a 2px line of light sweeping across in 1200ms */
+.sweep{height:2px;overflow:hidden;position:relative;background:var(--hair)}
+.sweep::after{content:"";position:absolute;inset:0 auto 0 0;width:30%;background:var(--light);animation:sweep 1200ms var(--glide) infinite}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(334%)}}
+/* arrive like a well-damped suspension: 16px, launch curve, 40ms apart (callers cap --i at 6) */
+.rv{animation:rv 360ms var(--launch) calc(var(--i,0) * 40ms) both}
+@keyframes rv{from{opacity:0;transform:translateY(16px)}}@keyframes fd{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){*,::before,::after{transition-duration:120ms!important}.rv{animation:fd 120ms both}
+  .sweep::after{animation:none;width:40%}}
 """
+
+INDEX_CSS = """
+main{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+.intro{padding:var(--bonnet) 0 32px;border-bottom:1px solid var(--ink);margin-bottom:64px}
+.intro h1{font:400 56px/60px var(--serif);letter-spacing:-.015em}.intro p{margin:12px 0 0;color:var(--text-3)}
+.yr{margin-bottom:96px}.yr>h2{font:400 32px/38px var(--serif);letter-spacing:-.005em;margin:0 0 24px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:start;padding:24px;margin-bottom:16px;border-radius:12px;
+  background:var(--surface);text-decoration:none;transition:background-color 140ms var(--glide)}
+.hero .lbl{display:flex;align-items:center;gap:12px}
+.fig{font:400 64px/64px var(--serif);letter-spacing:-.02em;margin:24px 0 8px;font-variant-numeric:tabular-nums}
+.fig span{font:400 20px/28px var(--sans);letter-spacing:0;color:var(--text-3);margin-left:8px}
+.hero p{margin:0}.top-a{color:var(--text-2)}.top-a b{font-weight:500;color:var(--ink)}
+.hero>img{width:160px;height:160px;object-fit:cover;border-radius:6px}
+.ranks{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:24px!important}.ranks span{display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px;color:var(--text-2)}
+.ranks svg{width:48px;height:48px;flex:none}
+.ach{margin-top:16px!important;font-size:14px;line-height:20px;color:var(--text-3)}
+.list{background:var(--surface);border-radius:12px;padding:8px 0;overflow:hidden}
+.row{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr) auto 20px;gap:16px;align-items:center;min-height:64px;padding:12px 24px;
+  text-decoration:none;transition:background-color 140ms var(--glide)}
+.row:focus-visible{outline-offset:-4px}
+.row+.row::before{content:"";position:absolute;top:0;left:80px;right:0;height:1px;background:var(--hair)}
+.hero:hover,.row:hover{background:var(--hover)}
+.av{width:40px;height:40px;border-radius:6px;object-fit:cover;background:var(--sunken)}
+.row b{display:flex;align-items:center;gap:12px;font-weight:500}
+.row small,.row .v small{display:block;font-size:14px;line-height:20px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v{text-align:right;font-variant-numeric:tabular-nums}.row>svg{color:var(--text-3)}
+.empty{padding:64px 24px;margin-bottom:64px;border-radius:12px;background:var(--surface)}
+.empty h2{font:400 40px/44px var(--serif);letter-spacing:-.01em;max-width:14em}.empty p{max-width:36em;margin:16px 0 32px;color:var(--text-2)}
+footer{font-size:14px;line-height:20px;color:var(--text-3)}
+@media (max-width:639px){.intro h1{font:400 40px/44px var(--serif);letter-spacing:-.01em}.intro{margin-bottom:48px}.yr{margin-bottom:64px}
+  .hero{padding:16px;gap:16px}.hero>img{width:72px;height:72px}.row{padding:12px 16px}.row+.row::before{left:72px}.empty{padding:48px 16px}}
+"""
+
+CHEVRON = ('<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" '
+           'stroke-linejoin="miter" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>')
+
+
+def kanso_fonts(text):
+    """Instrument Serif and Jost, inlined and cut to the subsets text needs."""
+    return font_face("Instrument Serif", text) + font_face("Jost", text)
+
+
+def kanso_head(title, extra=""):
+    """The <head> both Kanso pages share: viewport, browser bar in the canvas colour, title."""
+    return ('<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">'
+            '<meta name=theme-color content="#FDFBF2" media="(prefers-color-scheme: light)">'
+            f'<meta name=theme-color content="#111314" media="(prefers-color-scheme: dark)"><title>{e(title)}</title>{extra}')
 
 
 def year_badges(recaps):
@@ -1495,53 +1568,50 @@ def year_badges(recaps):
     return list(best.values())
 
 
-def mini_badges(items):
-    """A row of small round badges for an overview card, highest tier first."""
-    if not items:
-        return ""
-    out = ""
-    for n, hue, ic, tier in sorted(items, key=lambda x: -x[3]):
-        label = n + (f" x{tier + 1}" if tier else "")
-        out += (f'<svg viewBox="0 0 64 64" role=img aria-label="{e(label)}"><title>{e(label)}</title>'
-                f'<circle cx="32" cy="32" r="27" fill="hsl({hue} 65% 50%)" stroke="{TIER_RINGS[tier]}" stroke-width="7"/>'
-                f'{icon(ic, 17, 17, 30, "#fff", 2.4)}</svg>')
-    return f"<p class=bd>{out}</p>"
+
+def ach_text(items):
+    """Earned achievements as plain words, highest tier first: 'Night Owl x3, On Fire x2'."""
+    return ", ".join(n + (f" x{tier + 1}" if tier else "") for n, _, _, tier in sorted(items or [], key=lambda x: -x[3]))
 
 
 def index_page(recaps):
-    """The overview at /: one card per recap, in that recap's own colours. recaps: [(slug, meta)], slug '2026' or '2026-11'."""
+    """The overview at /: per year, the year's recap as a hero card, then its months as rows. recaps: [(slug, meta)], slug '2026' or '2026-11'."""
     years, n = {}, 0
     for slug, m in recaps:
         years.setdefault(slug[:4], []).append((slug, m))
     body = ""
     for y in sorted(years, reverse=True):
-        cards = ""
+        hero, rows = "", ""
         for slug, m in sorted(years[y], key=lambda x: (len(x[0]) == 4, x[0]), reverse=True):  # year first, then newest month
-            big, n = len(slug) == 4, n + 1
-            title = y if big else f"{datetime.strptime(slug, '%Y-%m'):%B}"
-            sub = "the whole year" if big else y
-            if m.get("partial"):
-                sub += " so far"
-            stats = (f"<p><b>{m['minutes']:,}</b> minutes</p>" if m.get("minutes") is not None else "")
-            stats += f"<p><small>Top artist</small> {e(m['artist'])}</p>" if m.get("artist") else ""
-            stats += mini_badges(year_badges(years[y]) if big else m.get("badges"))
-            if big and m.get("ranks") and m.get("seed") is not None:  # the year's own rank emblems, drawn from its design seed
-                g = Gen(m["seed"])
-                ems = "".join(f'<svg viewBox="0 0 100 100" role=img aria-label="{e(title)}, rank {i + 1} of 6" style="rotate:{g.badge["tilt"]}deg">'
-                              f'{g.emblem_body(i, title, ic)}</svg>' for i, title, ic in m["ranks"])
-                stats += "<p class=em>" + re.sub(r'\bbg(\d+)\b', rf'bg\1-{slug}', ems) + "</p>"  # ids unique per card
-            img = f'<img src="{e(slug)}/{e(m["cover"])}" alt="" loading=lazy>' if m.get("cover") else ""
-            badge = "<i>in progress</i>" if m.get("partial") else ""
-            cards += (f'<a class="rc{" big" if big else ""}" href="{e(slug)}/" style="--a:{m.get("a", "#2a2a33")};--b:{m.get("b", "#46465a")};'
-                      f'--fg:{m.get("fg", "#ffffff")};--i:{n}">{img}{badge}<h2>{e(title)}</h2><small>{e(sub)}</small>{stats}</a>')
-        body += f'<section class=yr aria-label="{y}">{cards}</section>'
+            n += 1
+            chip = "<i class=chip>in progress</i>" if m.get("partial") else ""
+            mins = m.get("minutes")
+            if len(slug) == 4:
+                img = f'<img src="{e(slug)}/{e(m["cover"])}" alt="" loading=lazy>' if m.get("cover") else ""
+                fig = f'<p class=fig>{mins:,}<span>minutes</span></p>' if mins is not None else ""
+                top = f'<p class=top-a>Top artist <b>{e(m["artist"])}</b></p>' if m.get("artist") else ""
+                ranks = ""
+                if m.get("ranks") and m.get("seed") is not None:  # the year's rank emblems, drawn from its design seed
+                    g = Gen(m["seed"])
+                    ranks = "".join(f'<span><svg viewBox="0 0 100 100" role=img aria-label="{e(t)}, rank {i + 1} of 6" style="rotate:{g.badge["tilt"]}deg">'
+                                    f'{g.emblem_body(i, t, ic)}</svg>{e(t)}</span>' for i, t, ic in m["ranks"])
+                    ranks = "<p class=ranks>" + re.sub(r'\bbg(\d+)\b', rf'bg\1-{slug}', ranks) + "</p>"  # ids unique per card
+                ach = ach_text(year_badges(years[y]))
+                ach = f"<p class=ach>Achievements: {e(ach)}</p>" if ach else ""
+                hero = (f'<a class="hero rv" href="{e(slug)}/" style="--i:{min(n, 6)}"><div><p class=lbl>The whole year{" so far" if m.get("partial") else ""}{chip}</p>'
+                        f'{fig}{top}{ranks}{ach}</div>{img}</a>')
+            else:
+                img = f'<img class=av src="{e(slug)}/{e(m["cover"])}" alt="" loading=lazy>' if m.get("cover") else "<span class=av></span>"
+                sub = " · ".join(x for x in (m.get("artist") and f"Top artist {m['artist']}", ach_text(m.get("badges"))) if x)
+                v = f'<span class=v>{mins:,}<small>minutes</small></span>' if mins is not None else "<span></span>"
+                rows += (f'<a class="row rv" href="{e(slug)}/" style="--i:{min(n, 6)}">{img}<span><b>{datetime.strptime(slug, "%Y-%m"):%B}{chip}</b>'
+                         f'<small>{e(sub)}</small></span>{v}{CHEVRON}</a>')
+        body += f'<section class=yr aria-label="{y}"><h2>{y}</h2>{hero}' + (f"<div class=list>{rows}</div>" if rows else "") + "</section>"
     if not recaps:
-        body = "<p class=empty>Your first recap is being built. This page refreshes on its own and lists it when it's ready.</p>"
+        body = ('<section class="empty mesh"><h2>Your first recap is on its way</h2><p>It\'s being built from your listening history. '
+                'This page refreshes on its own and lists it when it\'s ready.</p><div class=sweep role=progressbar aria-label="Building your first recap"></div></section>')
     count = f"{len(recaps)} recap{'s' if len(recaps) != 1 else ''}" if recaps else "Nothing here yet"
-    disp = "Funnel Display" if "Funnel Display" in MANIFEST else None  # 17KB, the lightest good display face
-    fonts = font_face(disp, body) if disp else ""
-    return (f'<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            f'<meta name=theme-color content="#0d0d0f"><title>Wrapped</title>' + ("" if recaps else '<meta http-equiv=refresh content=60>')
-            + f"<style>{fonts}:root{{--disp:{repr(disp) if disp else ''}, system-ui, sans-serif}}{INDEX_CSS}</style>"
-            f"<main><header><h1>Wrapped</h1><p>Your music, recapped · {count}</p></header>{body}"
-            f'<footer><a href="{REPO}">Make your own Wrapped ↗</a></footer></main></html>')
+    return (kanso_head("Wrapped", "" if recaps else "<meta http-equiv=refresh content=60>")
+            + f"<style>{kanso_fonts(body + 'Your music, recapped Make your own Wrapped' + count)}{KANSO_CSS}{INDEX_CSS}</style>"
+            f'<header class="wrap top">Wrapped</header><main class=wrap><div class=intro><h1>Your music, recapped</h1><p>{count}</p></div>{body}'
+            f'<footer><a class=link href="{REPO}">Make your own Wrapped</a></footer></main></html>')

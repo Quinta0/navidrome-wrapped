@@ -98,7 +98,8 @@ from design import year_badges
 assert sorted(year_badges([("2026-11", {"badges": [["Night Owl", 250, "moon", 0], ["On Fire", 10, "flame", 1]]}),
                            ("2026-09", {"badges": [["Night Owl", 250, "moon", 2]]}), ("2026", {})])) == [["Night Owl", 250, "moon", 2], ["On Fire", 10, "flame", 1]]
 assert 'aria-label="Headphone Regular, rank 3 of 6"' in idx and "HOMEBODY" in idx and re.search(r'id="bg\d+-2026"', idx)
-assert idx.count('aria-label="Night Owl x3"') == 2 and 'aria-label="Night Owl"' in idx  # September's gold on the year card and on September
+assert "Achievements: Night Owl x3, On Fire x2" in idx  # September's gold rolls up to the year
+assert "Night Owl x3" in idx.split('href="2026-09/"')[1] and "On Fire x2, Night Owl" in idx
 print("index ok")
 # backfill: which finished periods are missing, per REFRESH mode
 import wrapped

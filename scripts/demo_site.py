@@ -8,7 +8,7 @@ import os, random, re, sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from design import REPO, Gen, card_badges, e, font_face, render  # noqa: E402
+from design import KANSO_CSS, REPO, Gen, card_badges, e, font_face, kanso_fonts, kanso_head, render  # noqa: E402
 from wrapped import compute, past, period_range, prev_start  # noqa: E402
 
 YEAR = datetime.now().year
@@ -68,145 +68,97 @@ def card(seed, s, k):
 
 
 
+# Kanso, like the app's overview page (design.KANSO_CSS holds the tokens): paper, ink, Structural blue only as light
 CSS = """
-*{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;background:#0b0b0d;color:#f3f1ec;font:17px/1.6 system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-a{color:inherit}h1,h2,h3,.disp{font-family:var(--disp);font-weight:800;letter-spacing:-.035em;line-height:.92;margin:0}
-.wrap{max-width:1120px;margin:0 auto;padding:0 22px}
-.kicker{font:700 13px/1 system-ui;letter-spacing:.18em;text-transform:uppercase;color:var(--acc,var(--b));margin:0 0 18px}
-h2{font-size:clamp(44px,8vw,104px);margin-bottom:.3em}.sub{font-size:clamp(17px,2vw,21px);opacity:.75;max-width:34em;margin:0 0 36px}
-/* colour drifting behind everything: big gradients on their own layers, no filters, so it's cheap in every browser */
-.glow{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
-.glow i{position:absolute;width:75vmax;height:75vmax;border-radius:50%;opacity:.45;background:radial-gradient(circle,var(--c) 0,transparent 62%);animation:roam 28s ease-in-out infinite alternate}
-.glow i:nth-child(1){--c:var(--a);left:-28vmax;top:-22vmax}.glow i:nth-child(2){--c:var(--b);right:-32vmax;top:20vh;animation-duration:34s;animation-direction:alternate-reverse}
-@keyframes roam{to{transform:translate(12vmax,10vmax) scale(1.15)}}
-.btn{display:inline-flex;align-items:center;gap:.5em;padding:.9em 1.6em;border-radius:99px;font:700 17px system-ui;text-decoration:none;border:0;cursor:pointer;transition:transform .2s;color:inherit;background:none}
-.btn:hover{transform:translateY(-2px)}.btn:active{transform:scale(.97)}.btn.main{background:#f3f1ec;color:#0b0b0d}.btn.alt{border:1.5px solid #f3f1ec55}
-.btn:focus-visible{outline:3px solid #f3f1ec;outline-offset:3px}.cta{display:flex;flex-wrap:wrap;gap:12px;margin:0}
-/* hero: the title rises letter by letter, then everything drifts away as you scroll (--p: 0 at the top, 1 once it's gone) */
-.hero{min-height:100svh;display:grid;align-items:center;position:relative;padding:90px 0 70px}
-.hero .wrap{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:center;gap:20px;width:100%}
-.hero .txt{position:relative;z-index:1;transform:translateY(calc(var(--p,0) * -140px));opacity:calc(1 - var(--p,0) * 1.6)}
-.hero h1 .l1{display:block;font-size:clamp(40px,5.6vw,84px);font-weight:600;letter-spacing:-.02em;color:var(--b);margin-bottom:.06em}
-.hero h1 .l2{display:block;font-size:clamp(72px,10vw,150px);white-space:nowrap}
-.hero h1 span span{display:inline-block;animation:rise .9s cubic-bezier(.2,.9,.25,1) calc(var(--i) * 50ms + .1s) both}
-@keyframes rise{from{opacity:0;transform:translateY(.55em) rotate(7deg)}}
-.lede{font-size:clamp(19px,2.3vw,24px);max-width:30em;margin:26px 0 30px;opacity:.88;animation:fade 1s .75s both}.hero .cta{animation:fade 1s .95s both}
-@keyframes fade{from{opacity:0;transform:translateY(14px)}}
-.deck{position:relative;width:min(100%,440px);aspect-ratio:1;justify-self:end;animation:fade 1.2s .3s both;
-  transform:translateY(calc(var(--p,0) * 34vh)) scale(calc(1 + var(--p,0) * .35)) rotate(calc(var(--p,0) * 90deg))}
-.disc{position:absolute;inset:0;border-radius:50%;display:grid;place-items:center;box-shadow:0 40px 90px #000b;animation:spin 3.2s linear infinite;
-  background:radial-gradient(circle,#0b0b0d 0 2.4%,transparent 2.6%),radial-gradient(circle,var(--b) 0 31%,#0000 31.4%),
-  radial-gradient(circle,#0000 0 95%,#2a2a2a 96%),repeating-radial-gradient(circle,#141414 0 2px,#1d1d1d 2px 4px)}
-.disc b{font:800 clamp(18px,3vw,34px)/1 var(--disp);translate:0 -.85em;color:var(--fg)}
-.deck::after{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 20deg,#0000,#fff2 8%,#0000 16%,#0000 50%,#fff2 58%,#0000 66%);
-  mask:radial-gradient(circle,#0000 31%,#000 31.5% 96%,#0000 96.5%)}
-@keyframes spin{to{transform:rotate(1turn)}}
-.scroll{position:absolute;bottom:24px;left:50%;translate:-50% 0;font-size:12px;opacity:.55;letter-spacing:.2em;text-transform:uppercase;animation:bob 2s ease-in-out infinite}
-@keyframes bob{50%{transform:translateY(7px)}}
-/* a band of words pushed sideways by the scroll */
-.band{overflow:hidden;padding:26px 0;border-block:1px solid #ffffff1a;white-space:nowrap}
-.band div{display:inline-block;font:800 clamp(40px,7vw,92px)/1 var(--disp);letter-spacing:-.03em;transform:translateX(calc(var(--p,0) * -38%))}
-.band div:nth-child(2){display:block;margin-top:6px;color:transparent;-webkit-text-stroke:1.5px #f3f1ec66;transform:translateX(calc(-38% + var(--p,0) * 38%))}
-section{padding:110px 0}
-/* tour: pinned; scrolling walks through the features while a live demo in the phone jumps to the matching slide */
-.tour{height:calc(var(--n) * 85svh + 100svh);padding:0}
-.stick{position:sticky;top:0;height:100svh;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:56px;max-width:1120px;margin:0 auto;padding:0 22px}
-.steps{position:relative;min-height:360px}
-.step{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;opacity:0;transform:translateY(40px);transition:opacity .5s,transform .6s cubic-bezier(.2,.9,.3,1);pointer-events:none}
-.step.on{opacity:1;transform:none;pointer-events:auto}
-.step .num{font:800 clamp(64px,9vw,120px)/1 var(--disp);color:var(--acc);margin-bottom:10px}
-.step h3{font-size:clamp(36px,5vw,64px);margin-bottom:.35em}.step p{font-size:clamp(17px,1.8vw,20px);opacity:.8;max-width:28em;margin:0}
-.bar{position:absolute;left:22px;right:22px;top:max(22px,env(safe-area-inset-top));display:flex;gap:6px}.bar i{flex:1;height:3px;border-radius:3px;background:#ffffff26;overflow:hidden}
-.bar i::after{content:"";display:block;height:100%;background:var(--acc);transform:scaleX(var(--f,0));transform-origin:left}
-.phone{position:relative;height:min(80svh,720px);aspect-ratio:390/844;border-radius:42px;padding:10px;background:#1a1a1d;box-shadow:0 0 0 2px #333,0 40px 100px #000c}
-.screen{width:100%;height:100%;border-radius:33px;overflow:hidden;position:relative;background:#000}
+html{scroll-behavior:smooth;scroll-padding-top:64px}body{overflow-x:clip}
+.bar{position:sticky;top:0;z-index:5;background:var(--canvas);transition:box-shadow 140ms var(--glide)}
+.bar.under{box-shadow:0 1px 0 var(--hair)}.bar nav{display:flex;gap:24px;font:400 16px/24px var(--sans)}
+section{padding:96px 0 0}
+h2{font:400 40px/44px var(--serif);letter-spacing:-.01em;max-width:18em}
+.sub{font:400 18px/28px var(--sans);color:var(--text-2);max-width:36em;margin:16px 0 0}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin:48px 0 0}
+/* hero: the long bonnet, a ceremonial headline, the card as the one image; closed by the page's character line */
+.hero{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:64px;align-items:end;padding:var(--bonnet) 0 64px;border-bottom:1px solid var(--ink)}
+.hero h1{font:400 72px/72px var(--serif);letter-spacing:-.02em;margin:16px 0 0}
+.hero .sub{margin-top:24px}
+.hero figure{margin:0;justify-self:end;width:min(100%,380px)}.hero figure svg{display:block;width:100%;height:auto}
+/* tour: a list of what's in a recap; the active one carries the line of light, the live demo beside it follows */
+.tour{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:64px;align-items:center;margin-top:48px}
+.steps{position:relative;margin:0;padding:0;list-style:none}
+.steps button{display:block;width:100%;text-align:left;padding:16px 0 16px 24px;border:0;background:none;color:var(--text-3);font:inherit;cursor:pointer;
+  transition:color 140ms var(--glide)}
+.steps li+li button{box-shadow:inset 0 1px 0 var(--hair)}
+.steps button:hover{color:var(--ink)}.steps b{display:block;font:500 20px/28px var(--sans)}
+.steps [aria-current] {color:var(--ink)}
+.steps p{display:none;margin:8px 0 0;max-width:34em;color:var(--text-2)}.steps [aria-current] p{display:block;animation:fd 220ms var(--launch)}
+.sig{position:absolute;left:0;top:0;width:2px;height:20px;border-radius:1px;background:var(--light);transition:transform 220ms var(--glide)}
+.phone{display:grid;justify-items:center;gap:16px}
+.screen{position:relative;height:min(72svh,680px);aspect-ratio:390/844;border-radius:20px;overflow:hidden;background:#111314}
 .screen iframe{position:absolute;top:0;left:0;width:390px;height:844px;border:0;transform:scale(var(--k,1));transform-origin:0 0;pointer-events:none}
-.shuffle{position:absolute;left:50%;bottom:-58px;translate:-50% 0;white-space:nowrap;font-size:15px;padding:.6em 1.2em}
-/* design strip: pinned, slides sideways as you scroll down */
-.designs{height:340svh;padding:0}
-.designs .stick{display:flex;flex-direction:column;justify-content:center;gap:0;max-width:none;padding:0;overflow:hidden}.designs h2{font-size:clamp(40px,min(7vw,9svh),96px)}.designs .sub{margin-bottom:10px}
-.designs .head{max-width:1120px;width:100%;margin:0 auto;padding:0 22px}
-.track{display:flex;gap:34px;padding:30px 22px 40px;width:max-content;transform:translateX(calc(var(--p,0) * var(--dx,0) * -1px))}
-.track a{display:block;width:clamp(170px,min(22vw,30svh),270px);flex:none;transition:transform .35s cubic-bezier(.2,.9,.3,1);rotate:calc((var(--p,0) - .5) * var(--r) * 1deg)}
-.track a:nth-child(odd){--r:-14;margin-top:34px}.track a:nth-child(even){--r:12}
-.track a:hover,.track a:focus-visible{transform:translateY(-12px) scale(1.04);outline:none}
-.track svg{display:block;width:100%;height:auto;box-shadow:0 26px 60px #000c}
-.track .sticker,.track .vinyl{transform-box:fill-box;transform-origin:center;animation:spin 24s linear infinite}
-/* generator numbers */
-.gen{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}
-.gen div{padding:24px;border-radius:22px;background:#ffffff0a;border:1px solid #ffffff14}
-.gen b{display:block;font:800 clamp(52px,6vw,76px)/1 var(--disp);color:var(--acc)}.gen strong{display:block;font-size:20px;margin:8px 0 6px}.gen p{margin:0;opacity:.72}
-/* timeline: the months light up as you scroll past */
-.tl{display:grid;grid-template-columns:repeat(12,1fr) 2.6fr;gap:8px;margin:40px 0 46px}
-.tl i{display:grid;place-items:center;aspect-ratio:3/4;border-radius:14px;font:800 clamp(14px,2vw,22px) var(--disp);font-style:normal;
-  background:color-mix(in srgb,var(--acc) calc(clamp(0, var(--p,0) * 22 - var(--i) - 4, 1) * 100%),#ffffff0d);
-  color:color-mix(in srgb,#0b0b0d calc(clamp(0, var(--p,0) * 22 - var(--i) - 4, 1) * 100%),#f3f1ec)}
-.tl i.y{aspect-ratio:auto;font-size:clamp(22px,4vw,48px);transform:scale(calc(.85 + clamp(0, var(--p,0) * 22 - 17, 1) * .15))}
-.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
-.modes div{padding:22px;border-radius:20px;border:1px solid #ffffff1f}.modes code{font:700 15px ui-monospace,monospace;color:var(--acc)}.modes p{margin:8px 0 0;opacity:.75}
-/* feature lists */
-.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
-.feat div{padding:26px;border-radius:22px;background:#ffffff0a;border:1px solid #ffffff14}
-.feat b{display:block;font-size:20px;margin-bottom:8px}.feat p{margin:0;opacity:.75}.feat i{display:block;width:34px;height:4px;border-radius:4px;background:var(--acc);margin-bottom:18px}
-.private{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:center}
-.private ul{margin:0;padding:0;list-style:none;display:grid;gap:14px}.private li{padding:18px 20px;border-radius:18px;background:#ffffff0a;border-left:4px solid var(--acc)}
+/* designs: a wide row, scrolled sideways */
+.track{display:flex;gap:24px;overflow-x:auto;scroll-snap-type:x mandatory;padding:48px var(--m) 16px;margin:0 calc(var(--m) * -1);scrollbar-width:none}
+.track::-webkit-scrollbar{display:none}
+.track a{flex:none;width:240px;scroll-snap-align:start;text-decoration:none;border-radius:2px}
+.track svg{display:block;width:100%;height:auto;transition:transform 220ms var(--glide)}.track a:hover svg{transform:translateY(-8px)}
+.track .lbl{margin-top:12px}
+/* numbers set large in the serif against small labels */
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 24px;margin-top:48px}
+.grid>div{padding:24px 0 32px;box-shadow:inset 0 1px 0 var(--hair)}
+.grid .n{display:block;font:400 56px/60px var(--serif);letter-spacing:-.015em;font-variant-numeric:tabular-nums}
+.grid strong{display:block;font:500 17px/24px var(--sans);margin:8px 0 4px}.grid p{margin:0;color:var(--text-2)}
+.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rows{margin:48px 0 0;padding:0;list-style:none}
+.rows li{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;padding:16px 0;box-shadow:inset 0 1px 0 var(--hair)}
+code,pre{font-family:var(--mono)}.rows code{font-size:13px;line-height:24px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:64px;align-items:start}.split .rows{margin:0}.split .rows li{display:block}
 /* install */
-.install{counter-reset:s;display:grid;gap:18px}.install>div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px}
-.install>div::before{counter-increment:s;content:counter(s);font:800 42px/1 var(--disp);color:var(--acc)}
-.install h3{font-size:26px;margin:6px 0 10px}
-pre{position:relative;margin:0;padding:20px 22px;border-radius:16px;background:#ffffff0d;border:1px solid #ffffff14;overflow-x:auto;font:14px/1.6 ui-monospace,monospace}
-.copy{position:absolute;top:10px;right:10px;padding:.4em .9em;font:700 13px system-ui;border-radius:99px;border:0;background:#f3f1ec;color:#0b0b0d;cursor:pointer}
-.hosts{opacity:.75;margin:22px 0 30px}
-.reveal{opacity:0;transform:translateY(34px);transition:opacity .8s calc(var(--d,0) * 90ms),transform .8s cubic-bezier(.2,.9,.3,1) calc(var(--d,0) * 90ms)}.reveal.in{opacity:1;transform:none}
-footer{padding:40px 0 70px;opacity:.6;font-size:14px}
-@media (max-width:800px){
-  .hero .wrap{grid-template-columns:1fr}.deck{justify-self:start;width:52vw;margin-top:8px;order:-1}
-  .stick{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);align-content:center;gap:18px;padding:16px 18px 50px}
-  .stick{grid-template-rows:34svh auto;align-content:start;padding-top:max(36px,calc(env(safe-area-inset-top) + 14px))}
-  .phone{height:calc(66svh - 96px);justify-self:center;border-radius:30px;padding:7px}.screen{border-radius:24px}.shuffle{display:none}
-  .steps{min-height:0;height:100%}.step{justify-content:flex-end}.step .num{font-size:34px;margin-bottom:2px}.step h3{font-size:clamp(24px,7vw,30px);margin-bottom:.25em}.step p{font-size:15px;line-height:1.5}
-  .tl{grid-template-columns:repeat(6,1fr)}.tl i.y{grid-column:1/-1;aspect-ratio:auto;padding:12px}
-  .private{grid-template-columns:1fr}section{padding:80px 0}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
+.install{margin:48px 0 0;padding:0;list-style:none;counter-reset:s}
+.install li{display:grid;grid-template-columns:48px minmax(0,1fr);gap:24px;padding:24px 0;box-shadow:inset 0 1px 0 var(--hair)}
+.install li::before{counter-increment:s;content:counter(s);font:400 32px/38px var(--serif);color:var(--text-3)}
+.install h3{font:500 20px/28px var(--sans);margin:4px 0 16px}
+pre{position:relative;margin:0;padding:16px 24px;border-radius:6px;background:var(--sunken);overflow-x:auto;font-size:13px;line-height:20px}
+pre .btn{position:absolute;top:8px;right:8px;height:36px;padding:0 16px;background:var(--surface)}
+.note{color:var(--text-3);margin:24px 0 0}
+footer{margin-top:96px;padding:24px 0 calc(48px + env(safe-area-inset-bottom));box-shadow:inset 0 1px 0 var(--hair);font-size:14px;line-height:20px;color:var(--text-3)}
+.js .reveal:not(.in){opacity:0}.reveal.in{animation:rv 360ms var(--launch) calc(var(--i,0) * 40ms) both}
+@media (prefers-reduced-motion:reduce){.reveal.in{animation:fd 120ms both}html{scroll-behavior:auto}}
+@media (max-width:1023px){.hero{grid-template-columns:1fr;gap:48px}.hero figure{justify-self:start;width:min(100%,320px)}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.split{grid-template-columns:1fr;gap:32px}}
+@media (max-width:639px){section{padding-top:64px}h2{font:400 32px/38px var(--serif);letter-spacing:-.005em}
+  .hero{padding-bottom:48px}.hero h1{font:400 40px/44px var(--serif);letter-spacing:-.01em}.sub{font:400 16px/24px var(--sans)}
+  .bar nav a:first-child{display:none}.cta .btn{flex:1 1 100%}
+  .tour{grid-template-columns:1fr;gap:32px}.screen{height:64svh}.track a{width:200px}
+  .grid,.grid.two{grid-template-columns:1fr}.rows li{grid-template-columns:1fr;gap:4px}.install li{grid-template-columns:32px minmax(0,1fr);gap:16px}
+  .install li::before{font-size:24px}footer{margin-top:64px}}
 """
 
 JS = """
+document.documentElement.classList.add('js');
 const demos=%s,keys=%s;
-const clamp=x=>Math.min(1,Math.max(0,x));
 document.querySelectorAll('[data-demo]').forEach(a=>a.onclick=ev=>{ev.preventDefault();location.href='demo/'+demos[Math.floor(Math.random()*demos.length)]+'/'});
-// scroll progress as --p: data-p="exit" goes 0->1 as the element scrolls away, "through" while it crosses the screen; pinned sections 0->1 while pinned
-const exits=[...document.querySelectorAll('[data-p=exit]')],throughs=[...document.querySelectorAll('[data-p=through]')],pins=[...document.querySelectorAll('[data-pin]')];
-let queued=false;
-function update(){queued=false;const h=innerHeight;
-  for(const el of exits){const r=el.getBoundingClientRect();el.style.setProperty('--p',clamp(-r.top/r.height).toFixed(4))}
-  for(const el of throughs){const r=el.getBoundingClientRect();el.style.setProperty('--p',clamp((h-r.top)/(r.height+h)).toFixed(4))}
-  for(const el of pins){const r=el.getBoundingClientRect(),p=clamp(-r.top/Math.max(1,r.height-h));el.style.setProperty('--p',p.toFixed(4));el.onp&&el.onp(p)}}
-addEventListener('scroll',()=>{if(!queued){queued=true;requestAnimationFrame(update)}},{passive:true});
-// tour: which step is showing, and the demo inside the phone follows it
-const tour=document.querySelector('.tour'),steps=[...tour.querySelectorAll('.step')],bars=[...tour.querySelectorAll('.bar i')],
-  fr=tour.querySelector('iframe'),phone=tour.querySelector('.phone');let cur=-1,live=false;
+// the top bar gets its hairline once content scrolls beneath it
+const bar=document.querySelector('.bar');addEventListener('scroll',()=>bar.classList.toggle('under',scrollY>8),{passive:true});
+// tour: picking a step moves the line of light to it, and the demo in the phone scrolls to that slide
+const fr=document.querySelector('.screen iframe'),btns=[...document.querySelectorAll('.steps button')],sig=document.querySelector('.sig');let cur=0,live=false;
 function show(){if(!live)return;try{const d=fr.contentDocument,s=d.querySelector('section.'+keys[cur]);if(s)fr.contentWindow.scrollTo({top:s.offsetTop,behavior:'smooth'})}catch{}}
-tour.onp=p=>{const n=steps.length,i=Math.min(n-1,Math.floor(p*n*.999));bars.forEach((b,j)=>b.style.setProperty('--f',clamp(p*n-j).toFixed(3)));
-  if(i!==cur){cur=i;steps.forEach((s,j)=>s.classList.toggle('on',j===i));show()}};
+function pick(i){cur=i;btns.forEach((b,j)=>j===i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current'));
+  sig.style.transform=`translateY(${btns[i].offsetTop+36}px)`;show()}
+btns.forEach((b,i)=>b.onclick=()=>{pick(i);const r=fr.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)fr.scrollIntoView({behavior:'smooth',block:'nearest'})});
 fr.addEventListener('load',()=>{live=false;let d;try{d=fr.contentDocument}catch{return}
   (function go(){const L=d.getElementById('load');if(L&&L.classList.contains('ready')){L.click();live=true;setTimeout(show,300)}else setTimeout(go,200)})()});
-let pick=0;document.querySelector('.shuffle').onclick=()=>{pick=(pick+1)%%demos.length;fr.src='demo/'+demos[pick]+'/'};
-function size(){fr.style.setProperty('--k',(phone.querySelector('.screen').clientHeight/844).toFixed(4));
-  const t=document.querySelector('.track');t.style.setProperty('--dx',Math.max(0,t.scrollWidth-innerWidth))}
-addEventListener('resize',()=>{size();update()});size();update();
-// reveal on the way in, and count the numbers up
-const io=new IntersectionObserver(es=>es.forEach(en=>{if(!en.isIntersecting)return;io.unobserve(en.target);en.target.classList.add('in');
-  en.target.querySelectorAll('[data-count]').forEach(b=>{const n=+b.dataset.count,t0=performance.now();
-    (function f(t){const k=Math.min(1,(t-t0)/1200);b.textContent=Math.round(n*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(f)})(t0)})}),{threshold:.2});
+let n=0;document.querySelector('.shuffle').onclick=()=>{n=(n+1)%%demos.length;fr.src='demo/'+demos[n]+'/'};
+function size(){fr.style.setProperty('--k',(fr.parentNode.clientHeight/844).toFixed(4));pick(cur)}
+addEventListener('resize',size);size();
+const io=new IntersectionObserver(es=>es.forEach(en=>{if(en.isIntersecting){io.unobserve(en.target);en.target.classList.add('in')}}),{threshold:.15});
 document.querySelectorAll('.reveal').forEach(x=>io.observe(x));
-document.querySelectorAll('.copy').forEach(b=>b.onclick=async()=>{await navigator.clipboard.writeText(b.parentNode.querySelector('code').textContent);b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});
+document.querySelectorAll('pre .btn').forEach(b=>b.onclick=async()=>{await navigator.clipboard.writeText(b.parentNode.querySelector('code').textContent);b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});
 // card text: the same fitting the app does (SVG text can't wrap or shrink by itself)
 document.fonts.ready.then(()=>{
   document.querySelectorAll('textPath[data-unit]').forEach(tp=>{const u=tp.dataset.unit;tp.textContent=u;const w=tp.parentNode.getComputedTextLength();if(w)tp.textContent=u.repeat(Math.max(1,Math.floor(804/w)))});
   document.querySelectorAll('text[data-fs]').forEach(t=>{const w=+t.dataset.fs;let f=+t.getAttribute('font-size');while(f>(+t.dataset.min||14)&&t.getComputedTextLength()>w){f*=.94;t.setAttribute('font-size',f.toFixed(1))}});
   document.querySelectorAll('text[data-w]').forEach(t=>{const w=+t.dataset.w;let s=t.textContent;while(s&&t.getComputedTextLength()>w){s=s.slice(0,-1);t.textContent=s.trimEnd()+'…'}});size()});
 """
+
 
 COMPOSE = """services:
   wrapped:
@@ -244,7 +196,7 @@ PHONE = [("Tap like stories", "Tap the right side to go forward and the left to 
          ("Lock screen controls", "The current song and its cover show on your lock screen; next and previous skip slides."),
          ("Fits your phone", "Respects the notch and home bar, tints the browser bar to each slide and keeps the screen awake while it plays."),
          ("Smooth everywhere", "Tested frame by frame in Chrome, Firefox and Safari's engine, with every animation chosen to stay smooth."),
-         ("Overview of every recap", "One page lists them all, each card in its recap's own colours, with minutes and top artist.")]
+         ("Overview of every recap", "One page lists them all, newest first, with minutes, top artist and the badges each one earned.")]
 PRIVATE = ["Runs on your own server: one small container, no database, no account, no tracking.",
            "Recaps are static pages. Songs and covers are copied in, so a shared link never contains your credentials.",
            "Python standard library only: nothing to update but the container itself.",
@@ -255,54 +207,47 @@ def landing(s):
     cards, css, fonts = "", "", {}
     for k, seed in enumerate(SEEDS):
         svg, kf, g = card(seed, s, k)
-        cards += f'<a class="c{k}" href="demo/{seed}/" aria-label="Demo recap, design {seed}">{svg}</a>'
+        cards += f'<a class="c{k}" href="demo/{seed}/" aria-label="Demo recap, design {seed}">{svg}<p class=lbl>Design {seed}</p></a>'
         css += kf
         fonts.update(dict.fromkeys(g.fonts))
-    hero = Gen(SEEDS[0])
-    a, b = hero.palette[0]
-    acc = [Gen(x).card["accent"] for x in SEEDS]  # a different design's accent for each section
-    letters = lambda w, o=0: "".join(f'<span style="--i:{i + o}">{c}</span>' for i, c in enumerate(w))
-    text = cards + " ".join(ARTISTS + TITLES) + "navidrome wrapped"
-    font_css = "".join(font_face(n, text) for n in fonts) + font_face("Funnel Display", "navidrome wrapped 0123456789")
-    tour = "".join(f'<article class=step><span class=num>{i + 1:02d}</span><h3>{e(t)}</h3><p>{e(d)}</p></article>' for i, (_, t, d) in enumerate(TOUR))
-    gen = "".join(f'<div class=reveal style="--d:{i}"><b data-count="{n}">{n}</b><strong>{e(t)}</strong><p>{e(d)}</p></div>' for i, (n, t, d) in enumerate(GEN))
-    months = "".join(f'<i style="--i:{i}">{m}</i>' for i, m in enumerate("JFMAMJJASOND")) + f'<i class=y style="--i:12">{YEAR}</i>'
-    feats = "".join(f'<div class=reveal style="--d:{i % 3}"><i></i><b>{e(t)}</b><p>{e(d)}</p></div>' for i, (t, d) in enumerate(PHONE))
-    return f"""<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>navidrome wrapped: your year in music, self-hosted</title><meta name=description content="A self-hosted, Spotify-Wrapped-style recap from your ListenBrainz or Last.fm history and your Navidrome library. A new generated design every time.">
-<meta name=theme-color content="#0b0b0d"><style>{font_css}:root{{--disp:'Funnel Display',system-ui,sans-serif;--a:{a};--b:{b};--fg:{hero.fg}}}{CSS}{css}</style>
-<div class=glow aria-hidden=true><i></i><i></i></div>
-<header class=hero data-p=exit><div class=wrap><div class=txt>
-<h1 aria-label="navidrome wrapped"><span class=l1 aria-hidden=true>{letters("navidrome")}</span><span class=l2 aria-hidden=true>{letters("wrapped", 9)}</span></h1>
-<p class=lede>Your year in music, self-hosted. An animated, Wrapped-style recap of your ListenBrainz or Last.fm history and your Navidrome library, with a design generated just for it.</p>
-<p class=cta><a class="btn main" href="demo/{SEEDS[0]}/" data-demo>▶ Watch a demo</a><a class="btn alt" href="{REPO}">Get it on GitHub ↗</a></p></div>
-<div class=deck aria-hidden=true><div class=disc><b>{YEAR}</b></div></div></div><span class=scroll aria-hidden=true>scroll</span></header>
-<div class=band data-p=through aria-hidden=true><div>MINUTES · TOP ARTISTS · NEW FINDS · PEAK HOURS · STREAKS · GENRES · MINUTES · TOP ARTISTS ·</div><div>SONGS · ALBUMS · YOUR LIBRARY · A CARD TO SHARE · SONGS · ALBUMS · YOUR LIBRARY ·</div></div>
-<section class=tour data-pin style="--n:{len(TOUR)};--acc:{acc[1]}" aria-label="What's in a recap"><div class=stick>
-<div class=steps>{tour}</div>
-<div class=phone><div class=screen><iframe src="demo/{SEEDS[2]}/" title="Demo recap" loading=lazy tabindex=-1></iframe></div><button class="btn alt shuffle">↻ Another design</button></div>
-<div class=bar aria-hidden=true>{"<i></i>" * len(TOUR)}</div></div></section>
-<section class=designs data-pin style="--acc:{acc[3]}"><div class=stick><div class="head reveal"><p class=kicker>Generated design</p><h2>Every recap designs itself</h2>
-<p class=sub>Colours, fonts, motion, decorations and the layout of every slide grow from one random number. These are eight of them. Tap a card to watch its whole recap.</p></div>
-<div class=track>{cards}</div></div></section>
-<section style="--acc:{acc[4]}"><div class=wrap><div class=gen>{gen}</div></div></section>
-<section data-p=through style="--acc:{acc[5]}"><div class=wrap><div class=reveal><p class=kicker>Always up to date</p><h2>Every month, every year, and all the ones before</h2>
-<p class=sub>A recap of each month arrives on the 1st of the next one, and the full year on January 1. On first start it also builds every past month and year in your history, back to your very first listen.</p></div>
-<div class=tl aria-hidden=true>{months}</div>
-<p class="cta reveal" style="margin:0 0 30px"><a class="btn alt" href="demo/{MONTH_SLUG}/">▶ Watch a month: {MONTH_NAME}</a></p>
-<div class=modes><div class=reveal><code>REFRESH=both</code><p>The default: every month and every year.</p></div><div class=reveal style="--d:1"><code>REFRESH=monthly</code><p>Just the months.</p></div><div class=reveal style="--d:2"><code>REFRESH=yearly</code><p>Just one big recap a year.</p></div></div></div></section>
-<section style="--acc:{acc[6]}"><div class=wrap><div class=reveal><p class=kicker>Made for phones</p><h2>Built to be watched on a phone</h2></div><div class=feat>{feats}</div></div></section>
-<section style="--acc:{acc[7]}"><div class="wrap private"><div class=reveal><p class=kicker>Private by design</p><h2>Your listening stays home</h2></div>
-<ul>{"".join(f'<li class=reveal style="--d:{i}">{e(x)}</li>' for i, x in enumerate(PRIVATE))}</ul></div></section>
-<section id=install style="--acc:{acc[0]}"><div class=wrap><div class=reveal><p class=kicker>Get yours</p><h2>Up and running in three steps</h2>
-<p class=sub>You need a ListenBrainz or Last.fm account with your listening history. A Navidrome server is optional, but it brings the songs, covers and genres.</p></div>
-<div class=install><div class=reveal><div><h3>Save this as docker-compose.yml</h3><pre><button class=copy>Copy</button><code>{e(COMPOSE)}</code></pre></div></div>
-<div class=reveal><div><h3>Fill in a .env next to it</h3><pre><button class=copy>Copy</button><code>{e(ENV)}</code></pre></div></div>
-<div class=reveal><div><h3>Start it, then open localhost:8080</h3><pre><button class=copy>Copy</button><code>docker compose up -d</code></pre></div></div></div>
-<p class=hosts>The README also has step-by-step guides for Unraid and TrueNAS SCALE.</p>
-<p class=cta><a class="btn main" href="{REPO}#self-host-with-docker">Full setup guide ↗</a><a class="btn alt" href="demo/{SEEDS[0]}/" data-demo>▶ Watch a demo first</a></p></div></section>
-<footer class=wrap>navidrome wrapped is free software (GPL-3.0). Demo recaps use made-up artists and play no music. <a href="{REPO}">Source on GitHub</a></footer>
-<script>{JS % ([str(x) for x in SEEDS], [k for k, _, _ in TOUR])}</script></html>"""
+    hero, kf, _ = card(SEEDS[0], s, len(SEEDS))  # the same card again, with its own ids
+    css += kf
+    reveal = lambda i: f'class=reveal style="--i:{min(i, 6)}"'
+    steps = "".join(f'<li><button><span class=lbl>{i + 1:02d}</span><b>{e(t)}</b><p>{e(d)}</p></button></li>' for i, (_, t, d) in enumerate(TOUR))
+    gen = "".join(f'<div {reveal(i)}><span class=n>{n}</span><strong>{e(t)}</strong><p>{e(d)}</p></div>' for i, (n, t, d) in enumerate(GEN))
+    feats = "".join(f'<div {reveal(i)}><strong>{e(t)}</strong><p>{e(d)}</p></div>' for i, (t, d) in enumerate(PHONE))
+    modes = "".join(f'<li {reveal(i)}><code>REFRESH={m}</code><span>{d}</span></li>' for i, (m, d) in
+                    enumerate((("both", "The default: every month and every year."), ("monthly", "Just the months."), ("yearly", "Just one recap a year."))))
+    private = "".join(f'<li {reveal(i)}>{e(x)}</li>' for i, x in enumerate(PRIVATE))
+    install = "".join(f'<li {reveal(i)}><div><h3>{h}</h3><pre><button class="btn secondary">Copy</button><code>{e(c)}</code></pre></div></li>' for i, (h, c) in
+                      enumerate((("Save this as docker-compose.yml", COMPOSE), ("Fill in a .env next to it", ENV), ("Start it, then open localhost:8080", "docker compose up -d"))))
+    page = f"""<header class=bar><div class="wrap top"><a href="./">navidrome wrapped</a><nav><a class=link href="#install">Install</a><a class=link href="{REPO}">GitHub</a></nav></div></header>
+<main class=wrap>
+<div class=hero><div><p class=lbl>Self-hosted · open source</p><h1>Your year in music, <span style="white-space:nowrap">self-hosted</span></h1>
+<p class=sub>An animated, Wrapped-style recap of your ListenBrainz or Last.fm history and your Navidrome library, with a design generated just for it.</p>
+<p class=cta><a class="btn primary" href="demo/{SEEDS[0]}/" data-demo>Watch a demo</a><a class="btn secondary" href="{REPO}">Get it on GitHub</a></p></div>
+<figure aria-label="A generated summary card">{hero}</figure></div>
+<section aria-labelledby=t1><h2 id=t1 class=reveal>What's in a recap</h2><p class="sub reveal">Seven of the slides, live. Pick one and the demo jumps to it.</p>
+<div class=tour><ol class=steps><i class=sig aria-hidden=true></i>{steps}</ol>
+<div class=phone><div class=screen><iframe src="demo/{SEEDS[2]}/" title="Demo recap" loading=lazy tabindex=-1></iframe></div><button class="btn secondary shuffle">Show another design</button></div></div></section>
+<section aria-labelledby=t2><h2 id=t2 class=reveal>Every recap designs itself</h2>
+<p class="sub reveal">Colours, fonts, motion, decorations and the layout of every slide grow from one random number. Here are eight. Open a card to watch its whole recap.</p>
+<div class=track>{cards}</div><div class=grid>{gen}</div></section>
+<section aria-labelledby=t3><h2 id=t3 class=reveal>Every month, every year, and all the ones before</h2>
+<p class="sub reveal">A recap of each month arrives on the 1st of the next one, and the full year on January 1. On first start it also builds every past month and year in your history, back to your very first listen.</p>
+<ul class=rows>{modes}</ul><p class=cta><a class="btn secondary" href="demo/{MONTH_SLUG}/">Watch a month: {MONTH_NAME}</a></p></section>
+<section aria-labelledby=t4><h2 id=t4 class=reveal>Built to be watched on a phone</h2><div class="grid two">{feats}</div></section>
+<section class=split aria-labelledby=t5><div><h2 id=t5 class=reveal>Your listening stays home</h2><p class="sub reveal">No account, no tracking, no cloud.</p></div><ul class=rows>{private}</ul></section>
+<section id=install aria-labelledby=t6><h2 id=t6 class=reveal>Up and running in three steps</h2>
+<p class="sub reveal">You need a ListenBrainz or Last.fm account with your listening history. A Navidrome server is optional, but it brings the songs, covers and genres.</p>
+<ol class=install>{install}</ol><p class=note>The README also has step-by-step guides for Unraid and TrueNAS SCALE.</p>
+<p class=cta><a class="btn primary" href="{REPO}#self-host-with-docker">Read the full setup guide</a><a class="btn secondary" href="demo/{SEEDS[0]}/" data-demo>Watch a demo first</a></p></section>
+</main><footer><div class=wrap>navidrome wrapped is free software (GPL-3.0). Demo recaps use made-up artists and play no music. <a class=link href="{REPO}">Source on GitHub</a></div></footer>"""
+    font_css = kanso_fonts(page) + "".join(font_face(n, cards) for n in fonts)
+    return (kanso_head("navidrome wrapped: your year in music, self-hosted",
+                       '<meta name=description content="A self-hosted, Spotify-Wrapped-style recap from your ListenBrainz or Last.fm history and your Navidrome library. A new generated design every time.">')
+            + f"<style>{font_css}{KANSO_CSS}{CSS}{css}</style>{page}<script>{JS % ([str(x) for x in SEEDS], [k for k, _, _ in TOUR])}</script></html>")
+
 
 
 def main():
