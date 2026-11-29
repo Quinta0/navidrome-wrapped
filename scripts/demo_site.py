@@ -104,6 +104,8 @@ h2{font:400 40px/44px var(--serif);letter-spacing:-.01em;max-width:18em}
 .track a{flex:none;width:240px;scroll-snap-align:start;text-decoration:none;border-radius:2px}
 .track svg{display:block;width:100%;height:auto;transition:transform 220ms var(--glide)}.track a:hover svg{transform:translateY(-8px)}
 .track .lbl{margin-top:12px}
+/* wide screens: all eight at once, nothing cut off at the column edge and nothing a mouse wheel can't reach */
+@media (min-width:1024px){.track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:48px 24px;overflow:visible;margin:0;padding:48px 0 0}.track a{width:auto}}
 /* card motion, as in the app: stickers and records turn */
 .sticker,.vinyl{transform-box:fill-box;transform-origin:center}.sticker{animation:spin 30s linear infinite}.vinyl{animation:spin 9s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
