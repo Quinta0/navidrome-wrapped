@@ -62,6 +62,8 @@ BACKGROUNDS = [  # per-section background from its own --a/--b (--c: a quiet mix
     ("linear-gradient({ang}deg,var(--c) 0 33%,var(--a) 33% 66%,var(--c) 66%)", "250% 250%"),
     ("radial-gradient(ellipse at 50% 120%,var(--b),transparent 60%),linear-gradient(var(--a),var(--a))", "140% 140%"),
     ("repeating-conic-gradient(from {ang}deg at 50% 50%,var(--a) 0 15deg,var(--c) 15deg 30deg)", "200% 200%"),
+    ("repeating-radial-gradient(circle at 50% 110%,var(--a) 0 7%,var(--c) 7% 14%)", "180% 180%"),
+    ("conic-gradient(from {ang}deg at 0 100%,var(--a),var(--b) 25%,var(--a) 50%,var(--b) 75%,var(--a))", "180% 180%"),
 ]
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 try:  # bundled OFL variable fonts (scripts/fetch_fonts.py); without them we fall back to system stacks
@@ -73,8 +75,9 @@ PARAMETRIC = {"XOPQ", "YOPQ", "YTAS", "YTDE", "YTFI", "YTLC", "YTUC", "GRAD", "X
 BINARY = {"WONK", "CRSV"}
 TEXTURED = {"Doto", "Sixtyfour", "Bitcount Grid Double", "Handjet", "Monoton", "Kablammo", "Danfo"}  # great big, unreadable at card size
 LIMIT = {"BLED": (0, 20), "SCAN": (-15, 30), "XROT": (-25, 25), "YROT": (-25, 25)}  # beyond these glyphs stop reading as text
-CARD_PATTERNS = ["checker", "stripes", "dots", "grid", "waves", "zigzag", "plus", "rings", "triangles", "diamonds", "crosses", "bricks", "scales"]
+CARD_PATTERNS = ["checker", "stripes", "dots", "grid", "waves", "zigzag", "plus", "rings", "triangles", "diamonds", "crosses", "bricks", "scales", "chevron", "arches", "hatch"]
 REPO = "https://github.com/Quinta0/navidrome-wrapped"
+CURVE_N = 512  # samples per closed decoration curve; each path closes with Z, so no repeated end point
 GLYPHS = "♪♫✦✺❋◐✱✳❂☀✶◎⬡♬✿❖✸☾◆"
 
 
@@ -364,7 +367,10 @@ class Gen:
                 "diamonds": f'<path d="M{S / 2},0 L{S},{S / 2} L{S / 2},{S} L0,{S / 2}Z" fill="{p1}"/>',
                 "crosses": f'<path d="M{S * .3},{S * .3}L{S * .7},{S * .7}M{S * .7},{S * .3}L{S * .3},{S * .7}" stroke="{p1}" stroke-width="2"/>',
                 "bricks": f'<path d="M0,1H{S}M0,{S / 2 + 1}H{S}M{S / 2},1V{S / 2 + 1}M1,{S / 2 + 1}V{S}" stroke="{p1}" stroke-width="2" fill="none"/>',
-                "scales": f'<path d="M0,{S / 2} A{S / 2},{S / 2} 0 0,0 {S},{S / 2} M{-S / 2},{S} A{S / 2},{S / 2} 0 0,0 {S / 2},{S} M{S / 2},{S} A{S / 2},{S / 2} 0 0,0 {S * 1.5},{S}" fill="none" stroke="{p1}" stroke-width="1.5"/>'}[k]
+                "scales": f'<path d="M0,{S / 2} A{S / 2},{S / 2} 0 0,0 {S},{S / 2} M{-S / 2},{S} A{S / 2},{S / 2} 0 0,0 {S / 2},{S} M{S / 2},{S} A{S / 2},{S / 2} 0 0,0 {S * 1.5},{S}" fill="none" stroke="{p1}" stroke-width="1.5"/>',
+                "chevron": f'<path d="M0,{S * .35} L{S / 2},{S * .65} L{S},{S * .35}" fill="none" stroke="{p1}" stroke-width="{S * .18:.1f}"/>',
+                "arches": f'<path d="M0,{S} A{S / 2},{S / 2} 0 0,1 {S},{S}Z" fill="{p1}"/><circle cx="{S / 2}" cy="{S}" r="{S * .2:.1f}" fill="{p2}"/>',
+                "hatch": f'<path d="M0,0L{S},{S}M{S},0L0,{S}" stroke="{p1}" stroke-width="1.5"/>'}[k]
         rot = ' patternTransform="rotate(45)"' if k == "stripes" else ""
         period = S * 2 ** .5 if k == "stripes" else S
         self.css.append(f"@keyframes cpat{{to{{transform:translateX({period * 2:.2f}px)}}}}"
@@ -746,9 +752,9 @@ class Gen:
         return self.anim(f'<div role=img aria-label="{e(", ".join(f"{l}: {x}" for x, l in zip(values, labels) if l))}">{inner}</div>', t)
 
     # ---- decorations: composed pieces at a corner or along an edge, never a scatter across the text ----
-    CORNER = ["blob", "rings", "vinyl", "contours", "sunburst", "orbit", "halftone", "sparkle"]
-    BAND = ["waves", "eq", "waveform", "staff"]
-    FULL = ["grid", "lines"]
+    CORNER = ["blob", "rings", "vinyl", "contours", "sunburst", "orbit", "halftone", "sparkle", "spiro", "rose", "lissajous"]
+    BAND = ["waves", "eq", "waveform", "staff", "piano", "ridges"]
+    FULL = ["grid", "lines", "confetti"]
 
     def decors(self, b, n):
         """n decorations for one slide, each in its own spot (two corners, a corner and a band, ...)."""
@@ -822,6 +828,25 @@ class Gen:
                 sz, q = (r.uniform(14, 20) if not i else r.uniform(3, 7)), .16
                 body += (f'<path d="M{x:.1f},{y - sz:.1f}Q{x:.1f},{y:.1f} {x + sz:.1f},{y:.1f}Q{x:.1f},{y:.1f} {x:.1f},{y + sz:.1f}'
                          f'Q{x:.1f},{y:.1f} {x - sz:.1f},{y:.1f}Q{x:.1f},{y:.1f} {x:.1f},{y - sz:.1f}Z" fill="var(--fg)" opacity="{.22 if not i else .3}"/>')
+        elif k == "spiro":  # a spirograph: a wheel rolling inside a ring, traced until the loop closes
+            R, q = r.choice([(5, 3), (7, 2), (8, 3), (7, 4), (9, 4), (11, 4)])  # coprime: q laps, R lobes... closes after q turns
+            d, s_ = r.uniform(.5, 1.1), 44 / (R - q + q * 1.1)
+            pts = [(50 + s_ * ((R - q) * math.cos(t) + d * q * math.cos((R - q) / q * t)),
+                    50 + s_ * ((R - q) * math.sin(t) - d * q * math.sin((R - q) / q * t))) for t in (i * q * 2 * math.pi / CURVE_N for i in range(CURVE_N))]
+            body = f'<path d="M{" L".join(f"{x:.1f},{y:.1f}" for x, y in pts)}Z" {line(1, .3)}/>'
+        elif k == "rose":  # a rose curve: filled petals with an outline
+            n = r.choice([3, 4, 5, 6, 7])
+            k_ = n if n % 2 else n / 2  # odd k draws k petals, even k draws 2k: keep the count at n either way
+            pts = [(50 + 42 * math.cos(k_ * t) * math.cos(t), 50 + 42 * math.cos(k_ * t) * math.sin(t)) for t in (i * math.pi * (1 if n % 2 else 2) / CURVE_N for i in range(CURVE_N))]
+            dd = "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts) + "Z"
+            body = (f'<g transform="rotate({r.randint(0, 90)} 50 50)"><path d="{dd}" fill="var(--fg)" fill-rule="nonzero" opacity="{self.f(.06, .1)}"/>'
+                    f'<path d="{dd}" {line(1, .3)}/><circle cx="50" cy="50" r="4" fill="var(--fg)" opacity=".3"/></g>')
+        elif k == "lissajous":  # an oscilloscope trace, with fading afterimages
+            fa, fb = r.choice([(3, 2), (5, 4), (3, 4), (5, 6), (1, 2), (5, 2)])
+            ph = r.uniform(0, math.pi)
+            for j in range(3):
+                pts = [(50 + 42 * math.sin(fa * t + ph + j * .12), 50 + 42 * math.sin(fb * t)) for t in (i * 2 * math.pi / CURVE_N for i in range(CURVE_N))]
+                body += f'<path d="M{" L".join(f"{x:.1f},{y:.1f}" for x, y in pts)}Z" {line(1.4 - j * .3, .34 - j * .1)}/>'
         elif k in self.BAND:  # a strip along the top or bottom edge, drawn bottom-up
             vb, wv = "0 0 200 50", [(r.uniform(.5, 3), r.uniform(0, 6.3), r.uniform(.3, 1)) for _ in range(3)]
             noise = lambda x: sum(a * math.sin(f * x / 200 * 2 * math.pi + p) for f, p, a in wv) / sum(a for *_, a in wv)
@@ -841,6 +866,19 @@ class Gen:
                     h = (1.5 + 12 * abs(noise(x * 3))) * math.sin(math.pi * x / 200) ** .5
                     body += f'M{x},{32 - h:.1f}V{32 + h:.1f}'
                 body = f'<path d="{body}" stroke="var(--fg)" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke" opacity="{self.f(.18, .26)}"/>'
+            elif k == "piano":  # a keyboard along the edge, a few keys held down
+                n = r.choice([21, 28, 35])
+                w, held = 200 / n, set(r.sample(range(n), r.randint(2, 4)))
+                for i in range(n):
+                    body += f'<rect x="{i * w:.1f}" y="18" width="{w:.1f}" height="32" {line(1, .3)}/>'
+                    if i in held:
+                        body += f'<rect x="{i * w:.1f}" y="18" width="{w:.1f}" height="32" fill="var(--fg)" opacity=".12"/>'
+                    if i % 7 not in (2, 6):  # black keys after C D F G A
+                        body += f'<rect x="{(i + 1) * w - w * .3:.1f}" y="18" width="{w * .6:.1f}" height="19" fill="var(--fg)" opacity=".28"/>'
+            elif k == "ridges":  # layered hills, nearer ones darker
+                for j in range(r.randint(3, 4)):
+                    pts = [(x, 14 + j * 8 + 10 * noise(x * (1.5 + j * .7) + j * 40)) for x in range(-10, 211, 20)]
+                    body += f'<path d="{smooth(pts)} L210,50 L-10,50Z" fill="var(--fg)" opacity="{.05 + j * .03:.2f}"/>'
             else:  # staff: five lines that sway, a few notes riding them
                 bend = lambda x: 4 * noise(x)
                 for j in range(5):
@@ -858,6 +896,13 @@ class Gen:
                 gap = r.choice([5, 6, 8])
                 body = f'<g fill="var(--fg)" opacity=".22">' + "".join(
                     f'<circle cx="{x}" cy="{y}" r=".32"/>' for y in range(gap // 2, 101, gap) for x in range(gap // 2, 101, gap)) + "</g>"
+            elif k == "confetti":  # small shapes tossed around, every one at its own angle
+                for _ in range(r.randint(50, 80)):
+                    x, y, a, z = r.uniform(0, 100), r.uniform(0, 100), r.randint(0, 180), r.uniform(.8, 1.6)
+                    body += r.choice([f'<rect x="{x - z:.1f}" y="{y - z / 3:.1f}" width="{z * 2:.1f}" height="{z * .7:.1f}" transform="rotate({a} {x:.1f} {y:.1f})"/>',
+                                      f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{z * .5:.1f}"/>',
+                                      f'<path d="M{x:.1f},{y - z:.1f}l{z:.1f},{z * 1.7:.1f}h{-2 * z:.1f}Z" transform="rotate({a} {x:.1f} {y:.1f})"/>'])
+                body = f'<g fill="var(--fg)" opacity=".2">{body}</g>'
             else:
                 ang, gap = r.choice([30, 45, 60, 120, 135, 150]), r.uniform(2.5, 4)
                 body = (f'<g transform="rotate({ang} 50 50)" {line(1, .18)}>'
