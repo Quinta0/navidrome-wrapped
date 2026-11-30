@@ -82,9 +82,9 @@ print("new slides ok")
 import json, os, re, tempfile
 from wrapped import build_index
 site = tempfile.mkdtemp()
-for slug, meta in (("2026", {"minutes": 34011, "artist": "A&B", "partial": True, "seed": 7,
+for slug, meta in (("2026", {"minutes": 34011, "artist": "A&B", "seed": 7,
                             "ranks": [[2, "Headphone Regular", "headphones"], [0, "Homebody", "compass"]]}), ("2026-10", None),
-                   ("2026-11", {"minutes": 900, "badges": [["Night Owl", 250, "moon", 0], ["On Fire", 10, "flame", 1]]}),
+                   ("2026-11", {"minutes": 900, "partial": True, "badges": [["Night Owl", 250, "moon", 0], ["On Fire", 10, "flame", 1]]}),
                    ("2026-09", {"badges": [["Night Owl", 250, "moon", 2]]})):
     os.makedirs(f"{site}/{slug}")
     open(f"{site}/{slug}/index.html", "w").write("x")
@@ -100,6 +100,14 @@ assert sorted(year_badges([("2026-11", {"badges": [["Night Owl", 250, "moon", 0]
 assert 'aria-label="Headphone Regular, rank 3 of 6"' in idx and "HOMEBODY" in idx and re.search(r'id="bg\d+-2026"', idx)
 assert "Achievements: Night Owl x3, On Fire x2" in idx  # September's gold rolls up to the year
 assert "Night Owl x3" in idx.split('href="2026-09/"')[1] and "On Fire x2, Night Owl" in idx
+# a year still in progress: a skeleton gift on the overview, no link, no numbers; its own page is the same gift
+json.dump({"minutes": 34011, "artist": "A&B", "partial": True}, open(f"{site}/2026/meta.json", "w"))
+build_index(site)
+idx = open(f"{site}/index.html").read()
+assert 'href="2026/"' not in idx and "34,011" not in idx and "A&amp;B" not in idx and "hero tease" in idx and "data-next=2027" in idx
+from design import tease_page
+tp = tease_page(2026)
+assert "2026 isn’t over yet" in tp and "class=gift" in tp and "<audio" not in tp and "Professional Peeker" in tp
 print("index ok")
 # backfill: which finished periods are missing, per REFRESH mode
 import wrapped

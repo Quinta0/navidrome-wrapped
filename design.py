@@ -1193,7 +1193,21 @@ THINGS = [(6, "soft-boiled eggs, back to back"), (3, "bags of microwave popcorn"
           (92, "laps of the Earth on the ISS"), (686, "Lord of the Rings marathons (extended, obviously)"),
           (960, "full runs of Wagner's Ring cycle"), (1320, "flights from London to Sydney"), (1460, "years of brushing your teeth, twice a day"),
           (44640, "months of doing nothing else"), (90, "football matches, no extra time"), (25, "pomodoros of not working"),
-          (5.9, "Bohemian Rhapsodies"), (45, "loads of laundry, washed and spun"), (480, "full nights of sleep")]
+          (5.9, "Bohemian Rhapsodies"), (45, "loads of laundry, washed and spun"), (480, "full nights of sleep"),
+          (194, "screenings of Titanic, iceberg included"), (121, "marathons at world-record pace"), (4.55, "performances of John Cage's 4′33″"),
+          (1477, "days on Mars"), (140, "Eurostar rides from London to Paris"), (22, "sitcom episodes, no ads"), (4, "cups of tea, properly steeped"),
+          (270, "Tour de France mountain stages"), (10, "pots of pasta, al dente"), (210, "Hamilton runs, intermission included"),
+(2.5, "average TikTok scroll sessions"), (60 * 24 * 7, "weeks with no weekend")]
+# streak: the longest thing it beats
+DAYS = [(7, "a week at summer camp"), (8, "Hanukkah"), (14, "a fortnight in Ibiza"), (40, "Lent"), (66, "the 66 days it takes to form a habit"),
+        (80, "Phileas Fogg's trip around the world"), (100, "the first hundred days in office"), (183, "a tour on the ISS"), (365, "a full lap around the Sun")]
+
+
+def hour_quip(h):
+    return ("Prime time for vampires and night-shift DJs." if h < 5 else "Up with the birds, and louder than them." if h < 9
+            else "Coffee in one hand, aux cord in the other." if h < 12 else "Lunch break, but make it a concert." if h < 14
+            else "The afternoon slump never stood a chance." if h < 18 else "Dinner, served with a soundtrack." if h < 21
+            else "Lights low, volume up.")
 
 
 def mood(trend, unit, pace):
@@ -1379,7 +1393,8 @@ def render(s, year, media=None, seed=None, month=None):
     slides.append(("explore", "You explored", [
         lambda t: g.number(s["n_artists"], t), lambda t: g.text("artists", t),
         lambda t: g.text(f"{s['n_tracks']:,} tracks · {s['n_albums']:,} albums", t, "sub"),
-        ] + ([] if month else [lambda t: rank_badge(g, s["n_artists"], EXPLORE_RANKS, "compass", "artists", t)])))
+        ] + ([lambda t: g.text(f"Booked as one festival, 45 minutes a set, that’s {s['n_artists'] * 45 / 1440:.0f} days of non-stop headliners", t, "sub")]
+             if s["n_artists"] * 45 >= 1440 * 2 else []) + ([] if month else [lambda t: rank_badge(g, s["n_artists"], EXPLORE_RANKS, "compass", "artists", t)])))
     if s["new"]:
         slides.append(("new", f"New to you in {period}", [
             lambda t: g.number(s["n_new"], t, s["n_new"] / max(1, s["n_artists"])), lambda t: g.text("artists discovered", t),
@@ -1414,24 +1429,29 @@ def render(s, year, media=None, seed=None, month=None):
         ("hour", "Your listening hour", [
             lambda t: g.headline(f"{s['peak_hour']:02d}:00", t),
             lambda t: g.chart(s["hours"], [f"{h}" if h % 6 == 0 else "" for h in range(24)], t),
-            lambda t: g.chart(s["weekdays"], wd, t)]),
+            lambda t: g.chart(s["weekdays"], wd, t), lambda t: g.text(hour_quip(s["peak_hour"]), t, "sub")]),
         ("streak", "Longest streak", [
             lambda t: g.number(s["streak"], t, s["streak"] / (31 if month else 365)), lambda t: g.text("days in a row with music", t)]
+         + ([lambda t: g.text(f"Longer than {beat[-1]}.", t, "sub")] if (beat := [w for d, w in DAYS if s["streak"] > d]) else [])
          + ([lambda t: g.text(f"Biggest day: {s['top_day'][0]:%d %B} with {s['top_day'][1]} plays", t, "sub")] if s["top_day"] else [])),
     ]
     if s["session"]:
         se, path = s["session"], s["session"]["path"]
         hrs, mins = divmod(round((se["end"] - se["start"]).total_seconds() / 60), 60)
         route = path if len(path) <= 5 else path[:3] + ["…"] + path[-2:]
+        fit = [((hrs * 60 + mins) / m, w) for m, w in THINGS if 2 <= (hrs * 60 + mins) / m <= 30]
+        fit = random.Random(g.seed).choice(fit) if fit else None  # own RNG: the design's draws stay as they were
         slides.append(("session", "Down the rabbit hole", [
             lambda t: g.headline(f"{hrs}h {mins:02d}m", t),
             lambda t: g.text(f"non-stop on {se['start']:%A %d %B}, {se['start']:%H:%M} to {se['end']:%H:%M}", t),
             lambda t: g.text(" → ".join(f"<b>{e(a)}</b>" if a != "…" else a for a in route), t),
-            lambda t: g.text(f"{se['plays']} songs · {len(path)} artists", t, "sub")]))
+            lambda t: g.text(f"{se['plays']} songs · {len(path)} artists", t, "sub")]
+            + ([lambda t: g.text(f"Long enough for {fit[0]:.0f} {fit[1]}", t, "sub")] if fit else [])))
     if s["loop"]:
         lp = s["loop"]
         slides.append(("loop", "On a loop", [
             lambda t: g.number(lp["n"], t), lambda t: g.text("times in a row", t),
+            lambda t: g.text("Even a broken record would ask for a break." if lp["n"] >= 6 else "Just making sure you heard it right.", t, "sub"),
             lambda t: g.text(f"<b>{e(lp['title'])}</b> · {e(lp['artist'])}, on {lp['when']:%d %B}", t, "sub")]))
     if s["segue"]:
         (sa, sb), sn = s["segue"]
@@ -1613,6 +1633,59 @@ def year_badges(recaps):
 
 
 
+# the year's card before 1 January: a wrapped gift you can poke but not open
+TEASE_CSS = """
+.tease{cursor:pointer;user-select:none}
+.sk i{display:block;height:.7em;border-radius:4px;background:linear-gradient(90deg,var(--sunken) 30%,var(--highlight) 50%,var(--sunken) 70%) 0 0/300% 100%;
+  animation:sk 1.6s linear infinite}
+.fig.sk i{height:48px;margin:8px 0}.sk-row{display:flex;gap:24px;margin-top:24px}.sk-row i{width:48px;height:48px;border-radius:50%}
+@keyframes sk{from{background-position:100% 0}to{background-position:0 0}}
+.tz-msg{margin-top:24px!important;color:var(--text-2);min-height:24px}.tz-msg b{font-weight:500;color:var(--ink)}
+.gift{position:relative;width:160px;height:160px;border-radius:6px;background:var(--sunken);
+  background-image:linear-gradient(90deg,#0000 44%,var(--light) 44% 56%,#0000 56%),linear-gradient(#0000 44%,var(--light) 44% 56%,#0000 56%)}
+.gift::before{content:"";position:absolute;left:-6px;right:-6px;top:0;height:34px;border-radius:6px;background:var(--highlight);
+  background-image:linear-gradient(90deg,#0000 44%,var(--light) 44% 56%,#0000 56%);box-shadow:0 2px 0 var(--hair);
+  transform:translateY(calc(var(--peek,0) * -28px)) rotate(calc(var(--peek,0) * -9deg));transition:transform 240ms var(--launch)}
+.tease.shake .gift{animation:shake 420ms var(--glide)}
+@keyframes shake{20%{rotate:-6deg}40%{rotate:5deg}60%{rotate:-3deg}80%{rotate:2deg}}
+@media (prefers-reduced-motion:reduce){.sk i,.tease.shake .gift{animation:none}}
+@media (max-width:639px){.gift{width:72px;height:72px}.gift::before{height:18px}}
+"""
+TEASE_MSGS = ["Nice try. It’s still wrapped.", "No peeking. {left} to go.", "Shaking it won’t help.",
+              "Okay, it helped a little. Still no.", "It rattles. Sounds like a lot of minutes.",
+              "The bow stays tied until 1 January {next}.", "Your year isn’t done yet. Neither are your headphones.",
+              "Persistent. We respect that.", "Every poke adds a day. (It doesn’t. But imagine.)", "We’re telling the elves.",
+              "Achievement unlocked: <b>Professional Peeker</b>", "Still wrapped.", "Yep. Still wrapped."]
+TEASE_JS = """<script>
+const TZ=%s;
+document.querySelectorAll('.tease').forEach(el=>{
+  let n=0;const m=el.querySelector('.tz-msg'),nx=+el.dataset.next,d=Math.max(1,Math.ceil((new Date(nx,0,1)-Date.now())/864e5)),
+    left=`${d} day${d==1?'':'s'}`;
+  m.innerHTML=`Unwraps 1 January ${nx} · <b>${left} to go</b>`;
+  const poke=()=>{n++;el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake');
+    el.style.setProperty('--peek',n>=TZ.length?0:Math.min(n,8)/8);  // the lid creeps up, then gets slammed shut
+    m.innerHTML=TZ[Math.min(n,TZ.length)-1].replace('{left}',left).replace('{next}',nx)};
+  el.addEventListener('click',ev=>{ev.preventDefault();poke()});
+  el.addEventListener('keydown',ev=>{if(ev.key=='Enter'||ev.key==' '){ev.preventDefault();poke()}})});
+</script>""" % json.dumps(TEASE_MSGS)
+
+
+def tease(year, i=0):
+    """Skeleton of a year still in progress: no numbers, no music, just a gift that won't open."""
+    return (f'<div class="hero tease rv" role=button tabindex=0 aria-label="The {year} recap, still wrapped" data-next={year + 1} style="--i:{i}">'
+            f'<div><p class=lbl>The whole year so far<i class=chip>still wrapped</i></p><p class="fig sk"><i style="width:min(5.5em,100%)"></i></p>'
+            f'<p class=sk><i style="width:min(14em,100%)"></i></p><p class="sk sk-row"><i></i><i></i></p>'
+            f'<p class=tz-msg aria-live=polite>Unwraps 1 January {year + 1}</p></div><div class=gift aria-hidden=true></div></div>')
+
+
+def tease_page(year):
+    """site/<year>/index.html before the year is over."""
+    body = (f'<header class="wrap top"><a href="../">Wrapped</a></header><main class=wrap><div class=intro><h1>{year} isn’t over yet</h1>'
+            f'<p>Your year in music unwraps on 1 January {year + 1}. Until then, keep listening.</p></div>{tease(year)}</main>')
+    return (kanso_head(f"{year} · Wrapped") + f"<style>{kanso_fonts(body + ' '.join(TEASE_MSGS) + '0123456789 days to go ·')}"
+            f"{KANSO_CSS}{INDEX_CSS}{TEASE_CSS}</style>{body}{TEASE_JS}</html>")
+
+
 def ach_text(items):
     """Earned achievements as plain words, highest tier first: 'Night Owl x3, On Fire x2'."""
     return ", ".join(n + (f" x{tier + 1}" if tier else "") for n, _, _, tier in sorted(items or [], key=lambda x: -x[3]))
@@ -1630,7 +1703,9 @@ def index_page(recaps):
             n += 1
             chip = "<i class=chip>in progress</i>" if m.get("partial") else ""
             mins = m.get("minutes")
-            if len(slug) == 4:
+            if len(slug) == 4 and m.get("partial"):
+                hero = tease(int(y), min(n, 6))
+            elif len(slug) == 4:
                 img = f'<img src="{e(slug)}/{e(m["cover"])}" alt="" loading=lazy>' if m.get("cover") else ""
                 fig = f'<p class=fig>{mins:,}<span>minutes</span></p>' if mins is not None else ""
                 top = f'<p class=top-a>Top artist <b>{e(m["artist"])}</b></p>' if m.get("artist") else ""
@@ -1657,7 +1732,9 @@ def index_page(recaps):
         body = ('<section class="empty mesh"><h2>Your first recap is on its way</h2><p>It\'s being built from your listening history. '
                 'This page refreshes on its own and lists it when it\'s ready.</p><div class=sweep role=progressbar aria-label="Building your first recap"></div></section>')
     count = f"{len(recaps)} recap{'s' if len(recaps) != 1 else ''}" if recaps else "Nothing here yet"
+    teasing = "hero tease" in body
     return (kanso_head("Wrapped", "" if recaps else "<meta http-equiv=refresh content=60>")
-            + f"<style>{kanso_fonts(body + 'Your music, recapped Make your own Wrapped' + count)}{KANSO_CSS}{INDEX_CSS}</style>"
+            + f"<style>{kanso_fonts(body + 'Your music, recapped Make your own Wrapped' + count + (' '.join(TEASE_MSGS) + '0123456789 days to go ·') * teasing)}"
+            f"{KANSO_CSS}{INDEX_CSS}{TEASE_CSS * teasing}</style>"
             f'<header class="wrap top">Wrapped</header><main class=wrap><div class=intro><h1>Your music, recapped</h1><p>{count}</p></div>{body}'
-            f'<footer><a class=link href="{REPO}">Make your own Wrapped</a></footer></main></html>')
+            f'<footer><a class=link href="{REPO}">Make your own Wrapped</a></footer></main>{TEASE_JS * teasing}</html>')

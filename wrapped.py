@@ -14,7 +14,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 from datetime import datetime, timedelta
 
-from design import Gen, achievements, card_badges, index_page, render
+from design import Gen, achievements, card_badges, index_page, render, tease_page
 
 UA = "music-wrapped/1.0"
 DEFAULT_SECS = 210  # fallback track length when no source knows it
@@ -403,13 +403,14 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
     start, end = period_range(year, month)
     stats = compute(listens, library, prior["last"], prior["prev"], start, end)
     os.makedirs(out, exist_ok=True)
-    media = fetch_media(nd, stats["songs"], out) if nd and listens else {}
+    wrapped_up = not month and end > time.time()  # a year in progress stays a closed gift: no stats page, no audio
+    media = fetch_media(nd, stats["songs"], out) if nd and listens and not wrapped_up else {}
     cover = (media.get("artist") or {}).get("cover") or (media.get("summary") or {}).get("cover")
     if cover:  # inline so the canvas export isn't blocked as cross-origin on file://
         media["card_art"] = "data:image/jpeg;base64," + base64.b64encode(open(os.path.join(out, cover), "rb").read()).decode()
     seed = int(seed) if seed is not None else secrets.randbits(64)
     with open(os.path.join(out, "index.html"), "w") as f:
-        f.write(render(stats, year, media, seed, month))
+        f.write(tease_page(year) if wrapped_up else render(stats, year, media, seed, month))
     a_col, b_col = (g := Gen(seed)).palette[0]
     top = lambda k: stats[k][0][0] if stats[k] else None
     json.dump({"minutes": stats["minutes"], "plays": stats["plays"], "artist": top("artists"), "a": a_col, "b": b_col, "fg": g.fg,
