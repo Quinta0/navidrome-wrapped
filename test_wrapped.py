@@ -158,3 +158,39 @@ wrapped.time.sleep = lambda s: None
 assert wrapped.get(f"http://127.0.0.1:{srv.server_port}/") == {"ok": 1} and not bodies
 srv.shutdown()
 print("retry ok")
+# top % listener
+import json as _json
+import wrapped
+from wrapped import bucket, fans, top_share
+# Radiohead on ListenBrainz in 2026: the top 9 listeners, 16,610 listeners, 626,007 listens
+rh = [9993, 8347, 6000, 5200, 4400, 3900, 3500, 3200, 2980]
+assert 7 <= top_share(rh[-1], rh[:4], 16610, 626007) * 16610 <= 20  # fitted on the top 4, the 9th lands near rank 9
+assert top_share(10, rh, 16610, 626007) > top_share(500, rh, 16610, 626007) > top_share(5000, rh, 16610, 626007)
+assert bucket(.0004) == .1 and bucket(.013) == 2 and bucket(.5) == 50 and bucket(.6) is None
+stat = lambda frm, top, users: _json.dumps({"payload": {"from_ts": frm, "total_user_count": users, "total_listen_count": users * 40,
+                                                        "listeners": [{"user_name": u, "listen_count": c} for u, c in top]}}).encode()
+y0 = int(datetime(2025, 1, 1).timestamp())
+calls = []
+def fake_get(url, headers=None, raw=False):
+    calls.append(url)
+    if "musicbrainz" in url:
+        return {"artists": [{"id": "mb-b", "name": "B", "score": 100}]}
+    if "mb-a" in url:  # we're the 2nd biggest listener of A
+        return stat(y0, [("x", 9000), ("Me", 4000), ("z", 3000)], 5000), ""
+    if "mb-b" in url:
+        return stat(y0, [("x", 900), ("y", 800), ("z", 700)], 3000), ""
+    return b"", ""  # 204: no stats
+wrapped.get, wrapped.time.sleep = fake_get, lambda s: None
+art = [("A", 300), ("B", 200), ("C", 50), ("D", 3)]
+ls = [{"artist": "A", "mbid": "mb-a"}, {"artist": "C", "mbid": "mb-c"}]
+f = fans(2025, art, ls, "me", now=datetime(2026, 3, 1))
+assert [r["artist"] for r in f] == ["A", "B"] and f[0]["rank"] == 2 and f[0]["top"] == .1 and f[1]["rank"] is None, f
+assert all("range=year" in u for u in calls if "listenbrainz" in u) and not any("mb-d" in u or "D" in u for u in calls)  # D: under 10 plays
+assert fans(2023, art, ls, now=datetime(2026, 3, 1)) is None  # ListenBrainz has no listener stats that old
+y_old = int(datetime(2024, 1, 1).timestamp())
+wrapped.get = lambda url, headers=None, raw=False: {"artists": []} if "musicbrainz" in url else (stat(y_old, [("x", 900)], 3000), "")  # still 2024's numbers on Jan 2
+assert fans(2025, art, ls, now=datetime(2026, 1, 2)) == "pending" and fans(2025, art, ls, now=datetime(2026, 1, 25)) is None
+yr = render({**s2, "fans": f}, 2025, seed=3)
+assert "Top listener" in yr and "Top 0.1%" in yr and "#2</b> of 5,000" in yr and "top 50%" not in yr
+assert "Top listener" not in render({**s2, "fans": "pending"}, 2025, seed=3) and "Top listener" not in render({**s2, "fans": f}, 2025, seed=3, month=5)
+print("top listener ok")

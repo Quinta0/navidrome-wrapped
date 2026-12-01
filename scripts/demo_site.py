@@ -263,6 +263,10 @@ def landing(s):
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "_site"
     s = demo_stats()
+    # the top listener slide needs ListenBrainz, so the demo makes up where these fans would rank
+    plays = dict(s["artists"])
+    s["fans"] = [{"artist": a, "plays": plays[a], "share": top / 100, "top": top, "rank": None, "users": users, "mean": mean}
+                 for a, top, users, mean in ((ARTISTS[0], 1, 2140, 38), (ARTISTS[2], 3, 860, 24), (ARTISTS[1], 10, 5310, 51)) if a in plays]
     for seed in SEEDS:
         os.makedirs(f"{out}/demo/{seed}", exist_ok=True)
         with open(f"{out}/demo/{seed}/index.html", "w") as f:

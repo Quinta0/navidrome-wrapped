@@ -8,7 +8,7 @@ Your own year-in-music recap, built from your **ListenBrainz** and/or **Last.fm*
 
 *Each row shows the same demo data rendered with a different design seed.*
 
-- Animated full-screen slides: minutes listened, top artists, songs, albums, genres, new artists you discovered, peak month and hour, listening streaks, and stats about your library
+- Animated full-screen slides: minutes listened, top artists, songs, albums, genres, new artists you discovered, peak month and hour, listening streaks, stats about your library, and (in year recaps) which top artist you're a top % listener of on ListenBrainz
 - Slides Spotify doesn't make: guess your top artist before the reveal, your loyalty score, comebacks (artists back after a year or more away), who rose and who faded since last month or year, the median release year of what you played (time machine), your longest non-stop session (rabbit hole), the song you played on a loop, your favourite artist-to-artist segue, the song you binged for a week and dropped, and how much of it was lossless
 - Every slide plays a matching song from your own Navidrome library
 - **Badges to brag about**: year recaps rank your listening time and how far you roamed, from Casual Listener to Never Takes Them Off and Homebody to Interdimensional Traveller, as an emblem whose shape, ribbon and laurels come from the design seed and whose metal comes from the rank (bronze up to holographic). Month recaps unlock GitHub-style achievements (Night Owl, On Fire, Deep Diver, Time Traveller and more) in bronze, x2 and x3 tiers
@@ -113,6 +113,7 @@ Requires Python 3.12+. Run the tests with `python3 test_wrapped.py`.
 ## Notes
 
 - Delete `data/cache/` after importing older history, so the new artists card is recomputed.
+- The top listener slide compares your plays with each top artist's ListenBrainz listeners. It works with Last.fm-only setups too. ListenBrainz only publishes its top ~10 listeners per artist, so your percentage is an estimate (rounded to top 0.1/0.5/1/2/3/5/10...%) unless you're one of them. ListenBrainz keeps these stats for the current and previous year only, so older year recaps don't get this slide. On January 1 the Docker image retries every 6 hours until ListenBrainz has finished the year's stats.
 - Songs are matched to your Navidrome library by artist and title. A slide has no audio if its song isn't in your library.
 - Navidrome converts the audio to MP3 with ffmpeg, so ffmpeg must be available to your Navidrome server (the official image includes it).
 

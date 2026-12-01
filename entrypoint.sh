@@ -16,6 +16,13 @@ build() {  # build YEAR [MONTH], retrying every 15 minutes until it works
   python /app/wrapped.py --index /data/site
 }
 
+fans_retry() {  # YEAR: its top listener slide waits until ListenBrainz rolls its year stats over (usually a day or two into January)
+  while grep -qs '"fans": "pending"' "/data/site/$1/meta.json"; do  # wrapped.py stops writing pending 20 days after the year
+    sleep 21600
+    REFRESH=$mode python /app/wrapped.py --backfill /data/site && python /app/wrapped.py --index /data/site
+  done
+}
+
 (
   y=$(date +%Y); m=$(date +%m); m=${m#0}
   [ "$mode" != yearly ] && build "$y" "$m"
@@ -23,6 +30,7 @@ build() {  # build YEAR [MONTH], retrying every 15 minutes until it works
   # past months/years that have no recap yet; one pass over the history, skipped quickly once all exist
   REFRESH=$mode python /app/wrapped.py --backfill /data/site || echo "backfill failed, it retries on the next restart"
   python /app/wrapped.py --index /data/site
+  fans_retry $((y - 1)) &
   while true; do
     sleep "$(python -c '
 import datetime as dt
@@ -31,7 +39,7 @@ print(int((dt.datetime(n.year + n.month // 12, n.month % 12 + 1, 1, 0, 5) - n).t
     y=$(date +%Y); m=$(date +%m); m=${m#0}  # the new month; recap the one that just ended
     py=$y pm=$((m - 1)); [ "$pm" = 0 ] && py=$((y - 1)) pm=12
     [ "$mode" != yearly ] && build "$py" "$pm"
-    [ "$mode" != monthly ] && [ "$m" = 1 ] && build "$py"
+    if [ "$mode" != monthly ] && [ "$m" = 1 ]; then build "$py"; fans_retry "$py" & fi
   done
 ) &
 exec python /app/serve.py

@@ -9,10 +9,11 @@ Config via env vars (each source optional, set at least one of LB/Last.fm):
 Usage: python3 wrapped.py [--year 2026] [--month 11] [--out wrapped]
 Output is a self-contained folder (index.html + media/) - zip it or put it on any static host to share.
 """
-import argparse, base64, hashlib, heapq, http.client, json, os, secrets, sys, time, urllib.parse, urllib.request
+import argparse, base64, hashlib, heapq, http.client, json, math, os, secrets, sys, time, urllib.parse, urllib.request
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from datetime import datetime, timedelta
+from statistics import NormalDist
 
 from design import Gen, achievements, card_badges, index_page, render, tease_page
 
@@ -57,8 +58,10 @@ def listenbrainz(user, token, start, end):
             m = l["track_metadata"]
             info = m.get("additional_info") or {}
             ms = info.get("duration_ms") or (info.get("duration") or 0) * 1000
+            ids = (m.get("mbid_mapping") or {}).get("artist_mbids") or info.get("artist_mbids") or []
             yield {"ts": l["listened_at"], "artist": m.get("artist_name"), "title": m.get("track_name"),
-                   "album": m.get("release_name"), "secs": ms / 1000 if ms else None}
+                   "album": m.get("release_name"), "secs": ms / 1000 if ms else None,
+                   "mbid": ids[0] if len(ids) == 1 else None}  # collaborations have several: no single artist to rank against
         max_ts = listens[-1]["listened_at"]
         if max_ts < start:
             return
@@ -357,6 +360,80 @@ def compute(listens, library, last=None, prev=None, start=None, end=None):
     }
 
 
+# ---------- top % listener: how you rank among each top artist's ListenBrainz listeners ----------
+
+LB_API = "https://api.listenbrainz.org/1"
+BUCKETS = (.1, .5, 1, 2, 3, 5, 10, 15, 20, 25, 30, 40, 50)  # "top X%", rounded up to one of these: the estimate isn't finer
+
+
+def top_share(plays, top, users, total):
+    """Estimated fraction of an artist's listeners who played them more than `plays` times. ListenBrainz only names the
+    top ~10 listeners, so model plays per listener as lognormal (close to what it is): mean pinned to total/users, spread
+    fitted so its largest order statistics match the top listeners' counts. Checked against real artists: it places a
+    listener it wasn't fitted on within about 2x of their true rank, even out in the far tail."""
+    nd, m = NormalDist(), total / users
+    z = [nd.inv_cdf(1 - (k + .5) / users) for k in range(len(top))]
+    err = lambda s: sum((math.log(c) - (math.log(m) - s * s / 2) - s * zk) ** 2 for c, zk in zip(top, z))
+    s = min((i / 50 for i in range(5, 250)), key=err)
+    return 1 - nd.cdf((math.log(plays) - math.log(m) + s * s / 2) / s)
+
+
+def bucket(share):
+    """0.013 -> 2 (top 2%); None past the last bucket (top 60% isn't worth a slide)."""
+    return next((b for b in BUCKETS if share * 100 <= b), None)
+
+
+def mb_artist(name):
+    """MusicBrainz id of an artist by exact name, for listens that came without one (Last.fm). 1 request/s, per MB's rules."""
+    q = urllib.parse.urlencode({"query": f'artist:"{name}"', "fmt": "json", "limit": 3})
+    time.sleep(1.1)
+    hits = get(f"https://musicbrainz.org/ws/2/artist/?{q}").get("artists", [])
+    return next((a["id"] for a in hits if a.get("score") == 100 and a["name"].lower() == name.strip().lower()), None)
+
+
+def fans(year, artists, listens, lb_user=None, now=None):
+    """Where you rank among the listeners of your top artists that year, on ListenBrainz: the artist you rank highest for,
+    then the rest. ListenBrainz keeps these stats for this year and last year only, so older years get None. "pending" when
+    the year just ended and ListenBrainz hasn't rolled its stats over yet (a rebuild in a few days gets them)."""
+    now = now or datetime.now()
+    rng = {now.year: "this_year", now.year - 1: "year"}.get(year)
+    if not rng:
+        return None
+    start, end = period_range(year)
+    ids = {}
+    for l in listens:
+        if l.get("mbid"):
+            ids.setdefault(key(l["artist"])[0], l["mbid"])
+    rows, stale = [], False
+    for name, plays in artists[:8]:
+        if plays < 10:  # sorted: everyone after has fewer
+            break
+        try:
+            mbid = ids.get(key(name)[0]) or mb_artist(name)
+            body = mbid and get(f"{LB_API}/stats/artist/{mbid}/listeners?range={rng}", raw=True)[0]
+            if not body:  # 204: ListenBrainz has no stats for this artist
+                continue
+            p = json.loads(body)["payload"]
+        except Exception as ex:  # a slide isn't worth failing the build over
+            print(f"  top listener: skip {name}: {ex!r}", file=sys.stderr)
+            continue
+        if p["from_ts"] < start - 2 * 86400:  # still last year's numbers (2 days: local time vs UTC)
+            stale = True
+            continue
+        users, top = p.get("total_user_count") or 0, [x["listen_count"] for x in p.get("listeners") or [] if x["listen_count"]]
+        if users < 50 or not top:  # top 2% of 12 people says nothing
+            continue
+        names = [x["user_name"].lower() for x in p["listeners"]]
+        rank = names.index(lb_user.lower()) + 1 if lb_user and lb_user.lower() in names else None
+        share = rank / users if rank else top_share(plays, top, users, p["total_listen_count"])
+        if (b := bucket(share)) is not None:
+            rows.append({"artist": name, "plays": plays, "share": share, "top": b, "rank": rank, "users": users,
+                         "mean": p["total_listen_count"] / users})
+    if not rows:
+        return "pending" if stale and (now - datetime.fromtimestamp(end)).days < 20 else None  # then give up, well before Feb 1
+    return sorted(rows, key=lambda r: r["share"])
+
+
 def build_index(site):
     """site/index.html: a card for every site/<period>/ that has a page, from the meta.json written next to it."""
     recaps = []
@@ -404,6 +481,11 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
     stats = compute(listens, library, prior["last"], prior["prev"], start, end)
     os.makedirs(out, exist_ok=True)
     wrapped_up = not month and end > time.time()  # a year in progress stays a closed gift: no stats page, no audio
+    if not month and listens and not wrapped_up:
+        stats["fans"] = fans(year, stats["artists"], listens, os.environ.get("LB_USER"))
+        if isinstance(stats["fans"], list):  # the slide plays the artist you rank highest for
+            c = Counter(l["song"]["id"] for l in listens if l["song"] and l["artist"] == stats["fans"][0]["artist"])
+            stats["songs"]["fans"] = library_index(library)["by_id"][c.most_common(1)[0][0]] if c else None
     media = fetch_media(nd, stats["songs"], out) if nd and listens and not wrapped_up else {}
     cover = (media.get("artist") or {}).get("cover") or (media.get("summary") or {}).get("cover")
     if cover:  # inline so the canvas export isn't blocked as cross-origin on file://
@@ -417,7 +499,8 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
                "cover": (media.get("artist") or media.get("summary") or {}).get("cover"), "partial": end > time.time(), "seed": seed,
                # a month's badges for its overview card; the year's card rolls them up from these
                "badges": [[n, hue, ic, tier] for n, hue, ic, tier, _ in achievements(stats)] if month and listens else None,
-               "ranks": card_badges(stats) if not month and listens else None, "sig": 1},  # the year's rank emblems for its card
+               "ranks": card_badges(stats) if not month and listens else None, "sig": 1,
+               "fans": "pending" if stats.get("fans") == "pending" else None},  # the year's rank emblems for its card
               open(os.path.join(out, "meta.json"), "w"))
     print(f"{len(listens)} listens -> {out}/index.html (design seed {seed}, set THEME_SEED to keep it)")
 
@@ -427,6 +510,8 @@ def built_meta(site, y, m):
     try:
         meta = json.load(open(os.path.join(site, slug(y, m), "meta.json")))
     except (OSError, ValueError):
+        return None
+    if meta.get("fans") == "pending":  # ListenBrainz hadn't rolled its year stats over yet: rebuild for the top listener slide
         return None
     return meta if "badges" in meta and (m or "sig" in meta) and os.path.isfile(os.path.join(site, slug(y, m), "index.html")) else None
 

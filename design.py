@@ -1385,6 +1385,14 @@ def render(s, year, media=None, seed=None, month=None):
         slides.append(("loyalty", "Loyalty score", [
             lambda t: g.headline(f"{s['loyalty'] * 100:.0f}%", t), lambda t: g.text(f"of your plays went to your top {len(top5)} artists", t),
             lambda t: g.text(f"Verdict: <b>{persona}</b>", t, "sub"), lambda t: g.ranks([(e(a), n) for a, n in top5], t)]))
+    if not month and isinstance(fan := s.get("fans"), list) and fan:  # a list of ranks, else None or "pending"
+        f0 = fan[0]
+        slides.append(("fans", "Top listener", [
+            lambda t: g.headline(f"Top {f0['top']:g}%", t),
+            lambda t: g.text(f"of <b>{e(f0['artist'])}</b> listeners on ListenBrainz in {year}", t),
+            lambda t: g.text(f"You’re <b>#{f0['rank']}</b> of {f0['users']:,} listeners" if f0["rank"] else
+                             f"Your {f0['plays']:,} plays, against an average of {f0['mean']:,.0f} across {f0['users']:,} listeners", t, "sub")]
+            + ([lambda t: g.ranks([(f"{e(r['artist'])} <em>top {r['top']:g}%</em>", r["plays"]) for r in fan[1:]], t)] if len(fan) > 1 else [])))
     if s["albums"]:
         top_album = s["albums"][0]
         slides.append(("album", f"Your album of the {unit}", [
