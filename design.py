@@ -1066,10 +1066,14 @@ secs.forEach(()=>dots.append(document.createElement('i')));
 const players={};let sound=false,cur=null;
 function fade(a,to){const from=a.volume,t0=performance.now();cancelAnimationFrame(a._f);
   (function f(t){const k=Math.max(0,Math.min(1,(t-t0)/700));a.volume=from+(to-from)*k;if(k<1)a._f=requestAnimationFrame(f);else if(!to)a.pause()})(t0)}
-function player(src){  // one looping player per song, parked at 35% (usually past the intro) once its length is known
-  if(!players[src]){const a=players[src]=Object.assign(new Audio(),{loop:true,volume:0,preload:'metadata'});
-    a._ready=new Promise(r=>{a.addEventListener('loadedmetadata',()=>{a.currentTime=a.duration*.35;r()},{once:true});a.addEventListener('error',r,{once:true})});a.src=src}
+// one looping player per song, made when its slide is next up, not all at load: a phone on mobile data fetches only what gets heard.
+// A .clip.mp3 is already the minute from 35% in; a whole song (one that couldn't be cut) is parked at 35%, usually past the intro.
+function player(src){
+  if(!players[src]){const a=players[src]=Object.assign(new Audio(),{loop:true,volume:0,preload:'auto'});
+    a._ready=new Promise(r=>{a.addEventListener('loadedmetadata',()=>{if(!src.endsWith('.clip.mp3'))a.currentTime=a.duration*.35;r()},{once:true});
+      a.addEventListener('error',r,{once:true})});a.src=src}
   return players[src]}
+const warm=sec=>sec&&sec.dataset.audio&&player(sec.dataset.audio);
 function play(sec){
   const src=sec&&sec.dataset.audio,next=src&&player(src);
   // fade out every other player, not just the last one: fast scrolling could leave a half-faded song running
@@ -1095,7 +1099,7 @@ let active=null,settled=false,st;  // settled turns true when the loading screen
 function enter(sec){if(sec.classList.contains('in'))return;sec.classList.add('in');
   const idx=secs.indexOf(sec);[...dots.children].forEach((d,i)=>d.className=i===idx?'on':i<idx?'past':'');
   theme.content=getComputedStyle(sec).getPropertyValue('--a').trim();  // browser bar matches the slide
-  sec.querySelectorAll('[data-n]').forEach(count);play(sec)}
+  sec.querySelectorAll('[data-n]').forEach(count);play(sec);warm(secs[idx+1])}
 const settle=()=>{clearTimeout(st);settled=true;active&&enter(active)};
 addEventListener('scrollend',settle);  // the timeout covers browsers without scrollend
 addEventListener('scroll',()=>{settled=false;clearTimeout(st);st=setTimeout(settle,'onscrollend'in window?800:150)},{passive:true});
@@ -1116,7 +1120,7 @@ const load=document.getElementById('load'),wait=ms=>new Promise(r=>setTimeout(r,
 document.documentElement.classList.add('loading');
 {const jobs=[document.fonts.ready.then(fit),
     ...[...document.images].map(i=>i.decode().catch(()=>{})),  // decoded now, not on the frame the slide arrives
-    ...secs.filter(s=>s.dataset.audio).map((s,i)=>i?(player(s.dataset.audio),0):player(s.dataset.audio)._ready)];  // first song buffered, the rest just metadata
+    ...secs.filter(s=>s.dataset.audio).slice(0,1).map(s=>player(s.dataset.audio)._ready)];  // the first song; the rest load a slide ahead
   let n=0;jobs.forEach(j=>Promise.resolve(j).finally(()=>load.querySelector('.prog i').style.width=++n/jobs.length*100+'%'));
   // at least long enough to see the record, never more than 8s even on a slow connection
   Promise.all([Promise.race([Promise.all(jobs),wait(8000)]),wait(1200)]).then(()=>{fitH();load.classList.add('ready');

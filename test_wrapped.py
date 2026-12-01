@@ -194,3 +194,49 @@ yr = render({**s2, "fans": f}, 2025, seed=3)
 assert "Top listener" in yr and "Top 0.1%" in yr and "#2</b> of 5,000" in yr and "top 50%" not in yr
 assert "Top listener" not in render({**s2, "fans": "pending"}, 2025, seed=3) and "Top listener" not in render({**s2, "fans": f}, 2025, seed=3, month=5)
 print("top listener ok")
+# media: a minute of each song, smaller covers, old files cleaned up
+import os as _os, random as _random, tempfile
+from wrapped import CLIP, fetch_media, mp3_clip, mp3_frame
+rng = _random.Random(1)
+hdr, flen = b"\xff\xfb\x90\x00", 417  # MPEG 1 layer III, 128 kbps, 44.1 kHz, no padding: 417-byte frames
+song = b"".join(hdr + bytes(rng.choice((0xFF, 0xFB, 0x00, rng.randrange(256))) for _ in range(flen - 4)) for _ in range(9188))  # 240s, sync-like bytes inside
+cut = mp3_clip(song, 240)
+assert cut and len(cut) % flen == 0 and cut.startswith(hdr) and (song.index(cut) % flen == 0), "cut on frame boundaries"
+assert abs(len(cut) / len(song) * 240 - CLIP) < 1 and abs(song.index(cut) / len(song) - .35) < .01
+assert mp3_clip(song, 80) is None and mp3_clip(song, None) is None and mp3_clip(b"fLaC" + bytes(9999), 240) is None  # short, unknown length, not an MP3
+assert mp3_frame(b"\xff\xfb\x90\x00junk", 0) is None  # a lone header with nothing chained after it
+out = tempfile.mkdtemp()
+_os.makedirs(f"{out}/media")
+open(f"{out}/media/s1.mp3", "wb").write(song)  # built before clips: a whole song, cut locally instead of fetched again
+open(f"{out}/media/s1.jpg", "wb").write(b"old 600px cover")
+open(f"{out}/media/gone.mp3", "wb").write(b"a song no slide plays any more")
+fetched = []
+def media_get(url, headers=None, raw=False):
+    fetched.append(url)
+    return (song if "stream" in url else b"jpeg"), ("audio/mpeg" if "stream" in url else "image/jpeg")
+wrapped.get = media_get
+nd = lambda ep, **p: f"http://nd/{ep}?" + "&".join(f"{k}={v}" for k, v in sorted(p.items()))
+m = fetch_media(nd, {"artist": {"id": "s1", "title": "T", "artist": "A", "duration": 240},
+                     "track": {"id": "s2", "title": "U", "artist": "B", "duration": 240},
+                     "intro": {"id": "s3", "title": "V", "artist": "C", "duration": 30}}, out)
+assert m["artist"] == {"title": "T", "artist": "A", "audio": "media/s1.clip.mp3", "cover": "media/s1-300.jpg", "cover_lg": "media/s1-600.jpg"}, m["artist"]
+assert m["track"]["audio"] == "media/s2.clip.mp3" and "cover_lg" not in m["track"] and m["intro"]["audio"] == "media/s3.mp3"  # 30s: kept whole
+assert not any("stream" in u and "id=s1" in u for u in fetched) and any("size=300" in u for u in fetched) and any("size=600" in u for u in fetched)
+assert open(f"{out}/media/s1.clip.mp3", "rb").read() == cut
+assert sorted(_os.listdir(f"{out}/media")) == ["s1-300.jpg", "s1-600.jpg", "s1.clip.mp3", "s2-300.jpg", "s2.clip.mp3", "s3-300.jpg", "s3.mp3"]
+print("media ok")
+# serve.py: keep-alive, ranges, immutable media
+import functools as _ft, http.client as _hc
+from serve import Handler, Server
+srv2 = Server(("127.0.0.1", 0), _ft.partial(Handler, directory=out))
+threading.Thread(target=srv2.serve_forever, daemon=True).start()
+open(f"{out}/index.html", "w").write("<p>hi</p>" * 100)
+c = _hc.HTTPConnection("127.0.0.1", srv2.server_port, timeout=5)
+c.request("GET", "/media/s1.clip.mp3", headers={"Range": "bytes=0-99"}); r = c.getresponse(); body = r.read()
+assert r.status == 206 and body == cut[:100] and "immutable" in r.headers["Cache-Control"]
+c.request("GET", "/media/s1.clip.mp3", headers={"Range": f"bytes={len(cut) + 5}-"}); r = c.getresponse(); r.read()
+assert r.status == 416
+c.request("GET", "/", headers={"Accept-Encoding": "gzip"}); r = c.getresponse(); r.read()  # the same connection, three requests in
+assert r.status == 200 and r.headers["Content-Encoding"] == "gzip" and r.headers["Cache-Control"] == "no-cache" and r.version == 11
+srv2.shutdown()
+print("serve ok")
