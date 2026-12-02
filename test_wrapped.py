@@ -194,3 +194,38 @@ yr = render({**s2, "fans": f}, 2025, seed=3)
 assert "Top listener" in yr and "Top 0.1%" in yr and "#2</b> of 5,000" in yr and "top 50%" not in yr
 assert "Top listener" not in render({**s2, "fans": "pending"}, 2025, seed=3) and "Top listener" not in render({**s2, "fans": f}, 2025, seed=3, month=5)
 print("top listener ok")
+# media: whole songs, smaller covers, nothing deleted
+import os as _os, tempfile
+from wrapped import fetch_media
+song = b"\xff\xfb\x90\x00" * 1000
+out = tempfile.mkdtemp()
+_os.makedirs(f"{out}/media")
+open(f"{out}/media/s1.mp3", "wb").write(song)  # already downloaded: reused, not fetched again
+open(f"{out}/media/gone.mp3", "wb").write(b"a song no slide plays any more")
+fetched = []
+def media_get(url, headers=None, raw=False):
+    fetched.append(url)
+    return (song if "stream" in url else b"jpeg"), ("audio/mpeg" if "stream" in url else "image/jpeg")
+wrapped.get = media_get
+nd = lambda ep, **p: f"http://nd/{ep}?" + "&".join(f"{k}={v}" for k, v in sorted(p.items()))
+m = fetch_media(nd, {"artist": {"id": "s1", "title": "T", "artist": "A"}, "track": {"id": "s2", "title": "U", "artist": "B"}}, out)
+assert m["artist"] == {"title": "T", "artist": "A", "audio": "media/s1.mp3", "cover": "media/s1-300.jpg", "cover_lg": "media/s1-600.jpg"}, m["artist"]
+assert m["track"]["audio"] == "media/s2.mp3" and "cover_lg" not in m["track"]
+assert not any("stream" in u and "id=s1" in u for u in fetched) and any("size=300" in u for u in fetched) and any("size=600" in u for u in fetched)
+assert _os.path.exists(f"{out}/media/gone.mp3")
+print("media ok")
+# serve.py: keep-alive, ranges, immutable media
+import functools as _ft, http.client as _hc
+from serve import Handler, Server
+srv2 = Server(("127.0.0.1", 0), _ft.partial(Handler, directory=out))
+threading.Thread(target=srv2.serve_forever, daemon=True).start()
+open(f"{out}/index.html", "w").write("<p>hi</p>" * 100)
+c = _hc.HTTPConnection("127.0.0.1", srv2.server_port, timeout=5)
+c.request("GET", "/media/s1.mp3", headers={"Range": "bytes=0-99"}); r = c.getresponse(); body = r.read()
+assert r.status == 206 and body == song[:100] and "immutable" in r.headers["Cache-Control"]
+c.request("GET", "/media/s1.mp3", headers={"Range": f"bytes={len(song) + 5}-"}); r = c.getresponse(); r.read()
+assert r.status == 416
+c.request("GET", "/", headers={"Accept-Encoding": "gzip"}); r = c.getresponse(); r.read()  # the same connection, three requests in
+assert r.status == 200 and r.headers["Content-Encoding"] == "gzip" and r.headers["Cache-Control"] == "no-cache" and r.version == 11
+srv2.shutdown()
+print("serve ok")

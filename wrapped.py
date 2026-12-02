@@ -143,17 +143,21 @@ def past_cached(name, fetch, prev_start):
     return p
 
 
-def fetch_media(nd, songs, out):
-    """Download audio (mp3 transcode) + cover for each slide's song into out/media."""
+def fetch_media(nd, songs, out, large=("artist", "summary")):
+    """Download each slide's song (mp3 transcode) and its cover into out/media. Covers are 300px (a blurred backdrop and
+    a thumbnail); the slides in large also get a 600px one, for the summary card's image export and the overview."""
     os.makedirs(os.path.join(out, "media"), exist_ok=True)
     media = {}
     for slide, song in songs.items():
         if not song:
             continue
         m = {"title": song.get("title"), "artist": song.get("artist")}
-        for kind, path, ep, params in (
-                ("audio", f"media/{song['id']}.mp3", "stream", {"id": song["id"], "format": "mp3", "maxBitRate": 128}),
-                ("cover", f"media/{song['id']}.jpg", "getCoverArt", {"id": song.get("coverArt") or song["id"], "size": 600})):
+        sid, art = song["id"], song.get("coverArt") or song["id"]
+        jobs = [("audio", f"media/{sid}.mp3", "stream", {"id": sid, "format": "mp3", "maxBitRate": 128}),
+                ("cover", f"media/{sid}-300.jpg", "getCoverArt", {"id": art, "size": 300})]
+        if slide in large:
+            jobs.append(("cover_lg", f"media/{sid}-600.jpg", "getCoverArt", {"id": art, "size": 600}))
+        for kind, path, ep, params in jobs:
             full = os.path.join(out, path)
             if not os.path.exists(full):
                 try:
@@ -487,7 +491,8 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
             c = Counter(l["song"]["id"] for l in listens if l["song"] and l["artist"] == stats["fans"][0]["artist"])
             stats["songs"]["fans"] = library_index(library)["by_id"][c.most_common(1)[0][0]] if c else None
     media = fetch_media(nd, stats["songs"], out) if nd and listens and not wrapped_up else {}
-    cover = (media.get("artist") or {}).get("cover") or (media.get("summary") or {}).get("cover")
+    big = lambda k: (media.get(k) or {}).get("cover_lg") or (media.get(k) or {}).get("cover")
+    cover = big("artist") or big("summary")
     if cover:  # inline so the canvas export isn't blocked as cross-origin on file://
         media["card_art"] = "data:image/jpeg;base64," + base64.b64encode(open(os.path.join(out, cover), "rb").read()).decode()
     seed = int(seed) if seed is not None else secrets.randbits(64)
@@ -496,7 +501,7 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
     a_col, b_col = (g := Gen(seed)).palette[0]
     top = lambda k: stats[k][0][0] if stats[k] else None
     json.dump({"minutes": stats["minutes"], "plays": stats["plays"], "artist": top("artists"), "a": a_col, "b": b_col, "fg": g.fg,
-               "cover": (media.get("artist") or media.get("summary") or {}).get("cover"), "partial": end > time.time(), "seed": seed,
+               "cover": cover, "partial": end > time.time(), "seed": seed,
                # a month's badges for its overview card; the year's card rolls them up from these
                "badges": [[n, hue, ic, tier] for n, hue, ic, tier, _ in achievements(stats)] if month and listens else None,
                "ranks": card_badges(stats) if not month and listens else None, "sig": 1,

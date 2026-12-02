@@ -4,9 +4,15 @@ import email.utils, functools, gzip, http.server, io, os, re, sys
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    # keep-alive: a recap is a page plus a song and a cover per slide, and HTTP/1.0 opened a new connection for each one.
+    # Every response must then say where it ends: files and errors carry a Content-Length, 304s have no body.
+    protocol_version = "HTTP/1.1"
+    timeout = 30  # an idle keep-alive connection gives its thread back
+
     def end_headers(self):
-        # media/ files are named by song id and don't change; pages are rebuilt in place, so browsers revalidate
-        self.send_header("Cache-Control", "max-age=604800" if "/media/" in self.path else "no-cache")
+        # media/ files are named by song id (and size) and never rewritten, only replaced under a new name; pages are
+        # rebuilt in place, so browsers revalidate them
+        self.send_header("Cache-Control", "max-age=31536000, immutable" if "/media/" in self.path else "no-cache")
         self.send_header("Accept-Ranges", "bytes")
         super().end_headers()
 
@@ -24,6 +30,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if start > end:
             self.send_response(416)
             self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
             self.end_headers()
             return None
         f = open(path, "rb")
