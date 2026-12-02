@@ -143,65 +143,23 @@ def past_cached(name, fetch, prev_start):
     return p
 
 
-CLIP, CLIP_AT = 60, .35  # each slide keeps a minute of its song, from 35% in (usually past the intro)
-MP3_KBPS = {1: (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0),
-            2: (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0)}
-
-
-def mp3_frame(data, i):
-    """(start, length) of the first MPEG layer III frame at or after i whose next frame follows where its header says,
-    else None. Two chained headers: a lone 0xFFE sync pattern turns up in audio data by chance."""
-    def size(j):
-        if j + 4 > len(data) or data[j] != 0xFF or data[j + 1] & 0xE6 != 0xE2:  # sync bits + layer III
-            return 0
-        ver = (data[j + 1] >> 3) & 3  # 3: MPEG 1, 2: MPEG 2, 0: MPEG 2.5
-        kbps, sr = MP3_KBPS[1 if ver == 3 else 2][data[j + 2] >> 4], (data[j + 2] >> 2) & 3
-        if ver == 1 or not kbps or sr == 3:
-            return 0
-        rate = (44100, 48000, 32000)[sr] >> {3: 0, 2: 1, 0: 2}[ver]
-        return (144 if ver == 3 else 72) * kbps * 1000 // rate + ((data[j + 2] >> 1) & 1)
-    while (i := data.find(b"\xff", i)) != -1:
-        n = size(i)
-        if n and (i + n == len(data) or size(i + n)):
-            return i, n
-        i += 1
-    return None
-
-
-def mp3_clip(data, secs):
-    """CLIP seconds of an MP3 from CLIP_AT of the way in, cut on frame boundaries, or None if it isn't an MP3 long enough
-    to be worth cutting. A slide plays for seconds, so a whole song is bandwidth the viewer's phone pays for."""
-    if not secs or secs < CLIP / (1 - CLIP_AT) + 10:
-        return None
-    a = mp3_frame(data, int(len(data) * CLIP_AT))
-    b = a and mp3_frame(data, a[0] + int(len(data) / secs * CLIP))
-    return data[a[0]:b[0]] if a and b else None
-
-
 def fetch_media(nd, songs, out, large=("artist", "summary")):
-    """Download a minute of each slide's song (mp3 transcode) and its cover into out/media, and drop media files of
-    earlier builds that no slide uses any more. Covers are 300px (a blurred backdrop and a thumbnail); the slides in
-    large also get a 600px one, for the summary card's image export and the overview."""
+    """Download each slide's song (mp3 transcode) and its cover into out/media. Covers are 300px (a blurred backdrop and
+    a thumbnail); the slides in large also get a 600px one, for the summary card's image export and the overview."""
     os.makedirs(os.path.join(out, "media"), exist_ok=True)
-    media, keep = {}, set()
+    media = {}
     for slide, song in songs.items():
         if not song:
             continue
         m = {"title": song.get("title"), "artist": song.get("artist")}
         sid, art = song["id"], song.get("coverArt") or song["id"]
-        jobs = [("audio", f"media/{sid}.clip.mp3", "stream", {"id": sid, "format": "mp3", "maxBitRate": 128}),
+        jobs = [("audio", f"media/{sid}.mp3", "stream", {"id": sid, "format": "mp3", "maxBitRate": 128}),
                 ("cover", f"media/{sid}-300.jpg", "getCoverArt", {"id": art, "size": 300})]
         if slide in large:
             jobs.append(("cover_lg", f"media/{sid}-600.jpg", "getCoverArt", {"id": art, "size": 600}))
         for kind, path, ep, params in jobs:
-            full = f"media/{sid}.mp3"  # a whole song: from a build before clips, or one that couldn't be cut
-            if kind == "audio" and not os.path.exists(os.path.join(out, path)) and os.path.exists(os.path.join(out, full)):
-                cut = mp3_clip(open(os.path.join(out, full), "rb").read(), song.get("duration"))
-                if cut:
-                    open(os.path.join(out, path), "wb").write(cut)
-                else:
-                    path = full
-            if not os.path.exists(os.path.join(out, path)):
+            full = os.path.join(out, path)
+            if not os.path.exists(full):
                 try:
                     data, ctype = get(nd(ep, **params), raw=True)
                 except Exception as ex:
@@ -210,16 +168,10 @@ def fetch_media(nd, songs, out, large=("artist", "summary")):
                 if not ctype.startswith(("audio", "image")):  # subsonic returns errors as JSON with 200
                     print(f"  skip {kind} for {m['title']}: {data[:120]!r}", file=sys.stderr)
                     continue
-                if kind == "audio" and not (cut := mp3_clip(data, song.get("duration"))):
-                    path = full  # not an MP3, or too short to cut: the whole song, which the page starts 35% in
-                open(os.path.join(out, path), "wb").write(cut if kind == "audio" and cut else data)
+                open(full, "wb").write(data)
             m[kind] = path
-            keep.add(path)
         media[slide] = m
         print(f"  media: {slide} -> {m['title']}", file=sys.stderr)
-    for f in os.listdir(os.path.join(out, "media")):
-        if f"media/{f}" not in keep:
-            os.remove(os.path.join(out, "media", f))
     return media
 
 

@@ -1067,10 +1067,10 @@ const players={};let sound=false,cur=null;
 function fade(a,to){const from=a.volume,t0=performance.now();cancelAnimationFrame(a._f);
   (function f(t){const k=Math.max(0,Math.min(1,(t-t0)/700));a.volume=from+(to-from)*k;if(k<1)a._f=requestAnimationFrame(f);else if(!to)a.pause()})(t0)}
 // one looping player per song, made when its slide is next up, not all at load: a phone on mobile data fetches only what gets heard.
-// A .clip.mp3 is already the minute from 35% in; a whole song (one that couldn't be cut) is parked at 35%, usually past the intro.
+// Parked at 35% once its length is known, usually past the intro.
 function player(src){
   if(!players[src]){const a=players[src]=Object.assign(new Audio(),{loop:true,volume:0,preload:'auto'});
-    a._ready=new Promise(r=>{a.addEventListener('loadedmetadata',()=>{if(!src.endsWith('.clip.mp3'))a.currentTime=a.duration*.35;r()},{once:true});
+    a._ready=new Promise(r=>{a.addEventListener('loadedmetadata',()=>{a.currentTime=a.duration*.35;r()},{once:true});
       a.addEventListener('error',r,{once:true})});a.src=src}
   return players[src]}
 const warm=sec=>sec&&sec.dataset.audio&&player(sec.dataset.audio);
