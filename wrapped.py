@@ -484,7 +484,7 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
     start, end = period_range(year, month)
     stats = compute(listens, library, prior["last"], prior["prev"], start, end)
     os.makedirs(out, exist_ok=True)
-    wrapped_up = not month and end > time.time()  # a year in progress stays a closed gift: no stats page, no audio
+    wrapped_up = not month and time.time() < datetime(year, 12, 25).timestamp()  # a closed gift until 25 December: no stats page, no audio
     if not month and listens and not wrapped_up:
         stats["fans"] = fans(year, stats["artists"], listens, os.environ.get("LB_USER"))
         if isinstance(stats["fans"], list):  # the slide plays the artist you rank highest for
@@ -501,7 +501,7 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
     a_col, b_col = (g := Gen(seed)).palette[0]
     top = lambda k: stats[k][0][0] if stats[k] else None
     json.dump({"minutes": stats["minutes"], "plays": stats["plays"], "artist": top("artists"), "a": a_col, "b": b_col, "fg": g.fg,
-               "cover": cover, "partial": end > time.time(), "seed": seed,
+               "cover": cover, "partial": end > time.time(), "sealed": wrapped_up, "seed": seed,
                # a month's badges for its overview card; the year's card rolls them up from these
                "badges": [[n, hue, ic, tier] for n, hue, ic, tier, _ in achievements(stats)] if month and listens else None,
                "ranks": card_badges(stats) if not month and listens else None, "sig": 1,
@@ -601,7 +601,11 @@ def main():
     fetch = lambda: merge(*([listenbrainz(lb, env("LB_TOKEN"), 0, start)] if lb else []),
                           *([lastfm(fm, env("LASTFM_KEY"), 1, start - 1)] if fm else []))
     prior = past_cached(f"{'lb-' + lb + '-' if lb else ''}{'lastfm-' + fm + '-' if fm else ''}{period}", fetch, prev_start(a.year, a.month))
-    build(a.year, a.month, history(env, start, end), prior, library, nd, a.out, a.seed)
+    try:  # a rebuild (the 1st of the month finishing what the 25th released) keeps its design
+        old = json.load(open(os.path.join(a.out, "meta.json"))).get("seed")
+    except (OSError, ValueError):
+        old = None
+    build(a.year, a.month, history(env, start, end), prior, library, nd, a.out, a.seed if a.seed is not None else old)
 
 
 if __name__ == "__main__":

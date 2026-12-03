@@ -1014,13 +1014,15 @@ small{opacity:.85}.lbl{display:block;opacity:.9}.lbl b{font-weight:inherit;opaci
 button{font:inherit;color:var(--inv);background:var(--fg);border:0;border-radius:99px;padding:.7em 1.6em;font-weight:700;cursor:pointer;transition:transform .2s}
 button:hover{transform:scale(1.06)}button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
 #mute{position:fixed;top:calc(14px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:9;width:44px;height:44px;padding:0;font-size:16px;line-height:44px;background:color-mix(in srgb,var(--inv) 30%,transparent);border:1px solid color-mix(in srgb,var(--fg) 35%,transparent)}
+#home{position:fixed;top:calc(14px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));z-index:9;width:44px;height:44px;display:grid;place-items:center;border-radius:99px;color:var(--fg);background:color-mix(in srgb,var(--inv) 30%,transparent);border:1px solid color-mix(in srgb,var(--fg) 35%,transparent);transition:transform .2s}
+#home:hover{transform:scale(1.06)}#home:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
 #dots{position:fixed;right:calc(14px + env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:grid;gap:8px;z-index:9}
 #dots i{width:6px;height:6px;border-radius:9px;background:color-mix(in srgb,var(--fg) 40%,transparent);transition:all .4s}#dots i.on{background:var(--fg);height:22px}
 @media (max-width:640px){
   section{padding-right:calc(24px + env(safe-area-inset-right))}
   #dots{top:calc(8px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));transform:none;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
   #dots i,#dots i.on{width:auto;height:3px}#dots i.past{background:color-mix(in srgb,var(--fg) 75%,transparent)}
-  #mute{top:calc(20px + env(safe-area-inset-top))}}
+  #mute,#home{top:calc(20px + env(safe-area-inset-top))}}
 /* signature badge */
 .sig{position:relative;width:min(64vmin,320px);margin:.4em auto;perspective:900px}
 .coin{display:grid}.coin svg{grid-area:1/1;position:relative;display:block;width:100%;overflow:visible}  /* positioned: painted in order, not the filtered one on top */
@@ -1515,7 +1517,7 @@ def render(s, year, media=None, seed=None, month=None):
     root = g.root_css()  # after components, so all generated keyframes exist
     return (f'<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=theme-color content="{g.palette[0][0]}">'
             f'<meta name=generator content="navidrome-wrapped, design seed {g.seed}"><title>Wrapped {short}</title>'
-            f'<style id=fonts>{g.font_css(body)}</style><style>{CSS}{root}{"".join(g.css)}</style><button id=mute aria-label=Unmute>🔇</button><nav id=dots aria-hidden=true></nav><small id=seed>seed {g.seed}</small>'
+            f'<style id=fonts>{g.font_css(body)}</style><style>{CSS}{root}{"".join(g.css)}</style><a id=home href="../" aria-label="All recaps"><svg viewBox="0 0 24 24" width=18 height=18 aria-hidden=true><path d="M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5" fill=none stroke=currentColor stroke-width=2 stroke-linejoin=round /></svg></a><button id=mute aria-label=Unmute>🔇</button><nav id=dots aria-hidden=true></nav><small id=seed>seed {g.seed}</small>'
             f'<div id=load style="--a:{g.palette[0][0]};--b:{g.palette[0][1]}" role=dialog aria-label="Wrapped {short}"><div class=deck><div class=disc><b>{e(short)}</b></div></div>'
             f'<p>Warming up your {unit}</p><div class=prog><i></i></div><button id=start>▶ Tap to play</button><small>sound on</small></div>'
             f'<noscript><style>#load{{display:none}}</style></noscript>{body}<script>{JS}</script></html>')
@@ -1645,7 +1647,7 @@ def year_badges(recaps):
 
 
 
-# the year's card before 1 January: a wrapped gift you can poke but not open
+# the year's card before 25 December: a wrapped gift you can poke but not open
 TEASE_CSS = """
 .tease{cursor:pointer;user-select:none}
 .sk i{display:block;height:.7em;border-radius:4px;background:linear-gradient(90deg,var(--sunken) 30%,var(--highlight) 50%,var(--sunken) 70%) 0 0/300% 100%;
@@ -1665,18 +1667,18 @@ TEASE_CSS = """
 """
 TEASE_MSGS = ["Nice try. It’s still wrapped.", "No peeking. {left} to go.", "Shaking it won’t help.",
               "Okay, it helped a little. Still no.", "It rattles. Sounds like a lot of minutes.",
-              "The bow stays tied until 1 January {next}.", "Your year isn’t done yet. Neither are your headphones.",
+              "The bow stays tied until 25 December {year}.", "Your year isn’t done yet. Neither are your headphones.",
               "Persistent. We respect that.", "Every poke adds a day. (It doesn’t. But imagine.)", "We’re telling the elves.",
               "Achievement unlocked: <b>Professional Peeker</b>", "Still wrapped.", "Yep. Still wrapped."]
 TEASE_JS = """<script>
 const TZ=%s;
 document.querySelectorAll('.tease').forEach(el=>{
-  let n=0;const m=el.querySelector('.tz-msg'),nx=+el.dataset.next,d=Math.max(1,Math.ceil((new Date(nx,0,1)-Date.now())/864e5)),
+  let n=0;const m=el.querySelector('.tz-msg'),nx=+el.dataset.year,d=Math.max(1,Math.ceil((new Date(nx,11,25)-Date.now())/864e5)),
     left=`${d} day${d==1?'':'s'}`;
-  m.innerHTML=`Unwraps 1 January ${nx} · <b>${left} to go</b>`;
+  m.innerHTML=`Unwraps 25 December ${nx} · <b>${left} to go</b>`;
   const poke=()=>{n++;el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake');
     el.style.setProperty('--peek',n>=TZ.length?0:Math.min(n,8)/8);  // the lid creeps up, then gets slammed shut
-    m.innerHTML=TZ[Math.min(n,TZ.length)-1].replace('{left}',left).replace('{next}',nx)};
+    m.innerHTML=TZ[Math.min(n,TZ.length)-1].replace('{left}',left).replace('{year}',nx)};
   el.addEventListener('click',ev=>{ev.preventDefault();poke()});
   el.addEventListener('keydown',ev=>{if(ev.key=='Enter'||ev.key==' '){ev.preventDefault();poke()}})});
 </script>""" % json.dumps(TEASE_MSGS)
@@ -1684,16 +1686,16 @@ document.querySelectorAll('.tease').forEach(el=>{
 
 def tease(year, i=0):
     """Skeleton of a year still in progress: no numbers, no music, just a gift that won't open."""
-    return (f'<div class="hero tease rv" role=button tabindex=0 aria-label="The {year} recap, still wrapped" data-next={year + 1} style="--i:{i}">'
+    return (f'<div class="hero tease rv" role=button tabindex=0 aria-label="The {year} recap, still wrapped" data-year={year} style="--i:{i}">'
             f'<div><p class=lbl>The whole year so far<i class=chip>still wrapped</i></p><p class="fig sk"><i style="width:min(5.5em,100%)"></i></p>'
             f'<p class=sk><i style="width:min(14em,100%)"></i></p><p class="sk sk-row"><i></i><i></i></p>'
-            f'<p class=tz-msg aria-live=polite>Unwraps 1 January {year + 1}</p></div><div class=gift aria-hidden=true></div></div>')
+            f'<p class=tz-msg aria-live=polite>Unwraps 25 December {year}</p></div><div class=gift aria-hidden=true></div></div>')
 
 
 def tease_page(year):
     """site/<year>/index.html before the year is over."""
     body = (f'<header class="wrap top"><a href="../">Wrapped</a></header><main class=wrap><div class=intro><h1>{year} isn’t over yet</h1>'
-            f'<p>Your year in music unwraps on 1 January {year + 1}. Until then, keep listening.</p></div>{tease(year)}</main>')
+            f'<p>Your year in music unwraps on 25 December. Until then, keep listening.</p></div>{tease(year)}</main>')
     return (kanso_head(f"{year} · Wrapped") + f"<style>{kanso_fonts(body + ' '.join(TEASE_MSGS) + '0123456789 days to go ·')}"
             f"{KANSO_CSS}{INDEX_CSS}{TEASE_CSS}</style>{body}{TEASE_JS}</html>")
 
@@ -1715,7 +1717,7 @@ def index_page(recaps):
             n += 1
             chip = "<i class=chip>in progress</i>" if m.get("partial") else ""
             mins = m.get("minutes")
-            if len(slug) == 4 and m.get("partial"):
+            if len(slug) == 4 and m.get("sealed", m.get("partial")):  # older metas: sealed while partial
                 hero = tease(int(y), min(n, 6))
             elif len(slug) == 4:
                 img = f'<img src="{e(slug)}/{e(m["cover"])}" alt="" loading=lazy>' if m.get("cover") else ""

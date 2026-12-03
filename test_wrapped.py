@@ -104,7 +104,10 @@ assert "Night Owl x3" in idx.split('href="2026-09/"')[1] and "On Fire x2, Night 
 json.dump({"minutes": 34011, "artist": "A&B", "partial": True}, open(f"{site}/2026/meta.json", "w"))
 build_index(site)
 idx = open(f"{site}/index.html").read()
-assert 'href="2026/"' not in idx and "34,011" not in idx and "A&amp;B" not in idx and "hero tease" in idx and "data-next=2027" in idx
+assert 'href="2026/"' not in idx and "34,011" not in idx and "A&amp;B" not in idx and "hero tease" in idx and "data-year=2026" in idx
+json.dump({"minutes": 34011, "partial": True, "sealed": False}, open(f"{site}/2026/meta.json", "w"))  # unwrapped on 25 December
+build_index(site)
+assert 'href="2026/"' in open(f"{site}/index.html").read()
 from design import tease_page
 tp = tease_page(2026)
 assert "2026 isn’t over yet" in tp and "class=gift" in tp and "<audio" not in tp and "Professional Peeker" in tp
