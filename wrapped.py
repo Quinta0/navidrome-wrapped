@@ -519,8 +519,8 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
             stats["songs"]["fans"] = song_by(stats["fans"][0]["artist"])
     if listens and not wrapped_up:  # months too: it feeds their Kindred Spirit badge
         stats["soulmate"] = soulmate(year, stats["artists"], os.environ.get("LB_USER"), month=month)
-        if stats["soulmate"] and stats["soulmate"]["common"]:  # plays the top artist you share
-            stats["songs"]["soulmate"] = song_by(stats["soulmate"]["common"][0][0])
+        if stats["soulmate"]:  # the top shared artist in your library, else your top song
+            stats["songs"]["soulmate"] = next(filter(None, (song_by(a) for a, _ in stats["soulmate"]["common"])), stats["songs"]["track"])
     media = fetch_media(nd, stats["songs"], out) if nd and listens and not wrapped_up else {}
     big = lambda k: (media.get(k) or {}).get("cover_lg") or (media.get(k) or {}).get("cover")
     cover = big("artist") or big("summary")
