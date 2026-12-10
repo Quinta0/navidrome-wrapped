@@ -12,11 +12,8 @@ concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - run: python3 scripts/demo_site.py _site
@@ -24,5 +21,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+  # Separate job: re-running a failed deploy reuses the build's artifact instead of uploading a duplicate.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v5
