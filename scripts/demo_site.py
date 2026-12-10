@@ -267,6 +267,7 @@ def main():
     plays = dict(s["artists"])
     s["fans"] = [{"artist": a, "plays": plays[a], "share": top / 100, "top": top, "rank": None, "users": users, "mean": mean}
                  for a, top, users, mean in ((ARTISTS[0], 1, 2140, 38), (ARTISTS[2], 3, 860, 24), (ARTISTS[1], 10, 5310, 51)) if a in plays]
+    s["soulmate"] = {"user": "night_owl_42", "match": .23, "common": [list(x) for x in s["artists"][1:6:2]]}  # made up too
     for seed in SEEDS:
         os.makedirs(f"{out}/demo/{seed}", exist_ok=True)
         with open(f"{out}/demo/{seed}/index.html", "w") as f:

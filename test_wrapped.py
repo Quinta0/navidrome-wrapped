@@ -232,3 +232,19 @@ c.request("GET", "/", headers={"Accept-Encoding": "gzip"}); r = c.getresponse();
 assert r.status == 200 and r.headers["Content-Encoding"] == "gzip" and r.headers["Cache-Control"] == "no-cache" and r.version == 11
 srv2.shutdown()
 print("serve ok")
+# listening soulmate
+from wrapped import soulmate
+def fake_get(url, headers=None, raw=False):
+    if "similar-users" in url:
+        return {"payload": [{"user_name": "bob", "similarity": .12}, {"user_name": "gvt", "similarity": .2}]}
+    assert "/user/gvt/artists?range=year" in url, url
+    return _json.dumps({"payload": {"from_ts": y0, "artists": [{"artist_name": "b"}, {"artist_name": "D"}, {"artist_name": "Z"}]}}).encode(), ""
+wrapped.get = fake_get
+sm = soulmate(2025, art, "me", now=datetime(2026, 3, 1))
+assert sm == {"user": "gvt", "match": .2, "common": [["B", 200], ["D", 3]]}, sm
+assert soulmate(2023, art, "me", now=datetime(2026, 3, 1)) is None and soulmate(2025, art, None) is None
+yr = render({**s2, "soulmate": sm}, 2025, seed=3)
+assert "Your listening soulmate" in yr and "20%</b> musical match" in yr and "on repeat" in yr
+assert "on repeat" not in render({**s2, "soulmate": {**sm, "common": []}}, 2025, seed=3)
+assert "soulmate" not in render({**s2, "soulmate": sm}, 2025, seed=3, month=5)
+print("soulmate ok")

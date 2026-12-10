@@ -1399,6 +1399,12 @@ def render(s, year, media=None, seed=None, month=None):
             lambda t: g.text(f"You’re <b>#{f0['rank']}</b> of {f0['users']:,} listeners" if f0["rank"] else
                              f"Your {f0['plays']:,} plays, against an average of {f0['mean']:,.0f} across {f0['users']:,} listeners", t, "sub")]
             + ([lambda t: g.ranks([(f"{e(r['artist'])} <em>top {r['top']:g}%</em>", r["plays"]) for r in fan[1:]], t)] if len(fan) > 1 else [])))
+    if not month and (sm := s.get("soulmate")):
+        slides.append(("soulmate", "Your listening soulmate", [
+            lambda t: g.headline(sm["user"], t),
+            lambda t: g.text(f"<b>{sm['match'] * 100:.0f}%</b> musical match on ListenBrainz", t),
+            ] + ([lambda t: g.text("You both had these on repeat", t, "sub"),
+                  lambda t: g.ranks([(e(a), n) for a, n in sm["common"]], t)] if sm["common"] else [])))
     if s["albums"]:
         top_album = s["albums"][0]
         slides.append(("album", f"Your album of the {unit}", [

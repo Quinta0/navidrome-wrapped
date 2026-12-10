@@ -438,6 +438,27 @@ def fans(year, artists, listens, lb_user=None, now=None):
     return sorted(rows, key=lambda r: r["share"])
 
 
+def soulmate(year, artists, lb_user, now=None):
+    """Your most similar ListenBrainz user and the top artists you share that year. ListenBrainz only has today's similar
+    users, so like fans() this is for this year and last year only."""
+    now = now or datetime.now()
+    rng = {now.year: "this_year", now.year - 1: "year"}.get(year)
+    if not (rng and lb_user):
+        return None
+    try:
+        sim = get(f"{LB_API}/user/{urllib.parse.quote(lb_user)}/similar-users").get("payload") or []
+        if not sim:
+            return None
+        best = max(sim, key=lambda u: u["similarity"])
+        body = get(f"{LB_API}/stats/user/{urllib.parse.quote(best['user_name'])}/artists?range={rng}&count=100", raw=True)[0]
+        p = json.loads(body)["payload"] if body else {}
+    except Exception as ex:  # a slide isn't worth failing the build over
+        print(f"  soulmate: skip: {ex!r}", file=sys.stderr)
+        return None
+    theirs = {key(a["artist_name"])[0] for a in p.get("artists") or []} if p.get("from_ts", 0) >= period_range(year)[0] - 2 * 86400 else set()
+    return {"user": best["user_name"], "match": best["similarity"], "common": [[a, n] for a, n in artists if key(a)[0] in theirs][:5]}
+
+
 def build_index(site):
     """site/index.html: a card for every site/<period>/ that has a page, from the meta.json written next to it."""
     recaps = []
@@ -486,10 +507,15 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
     os.makedirs(out, exist_ok=True)
     wrapped_up = not month and time.time() < datetime(year, 12, 25).timestamp()  # a closed gift until 25 December: no stats page, no audio
     if not month and listens and not wrapped_up:
+        def song_by(artist):  # your most played library song by an artist
+            c = Counter(l["song"]["id"] for l in listens if l["song"] and l["artist"] == artist)
+            return library_index(library)["by_id"][c.most_common(1)[0][0]] if c else None
         stats["fans"] = fans(year, stats["artists"], listens, os.environ.get("LB_USER"))
         if isinstance(stats["fans"], list):  # the slide plays the artist you rank highest for
-            c = Counter(l["song"]["id"] for l in listens if l["song"] and l["artist"] == stats["fans"][0]["artist"])
-            stats["songs"]["fans"] = library_index(library)["by_id"][c.most_common(1)[0][0]] if c else None
+            stats["songs"]["fans"] = song_by(stats["fans"][0]["artist"])
+        stats["soulmate"] = soulmate(year, stats["artists"], os.environ.get("LB_USER"))
+        if stats["soulmate"] and stats["soulmate"]["common"]:  # plays the top artist you share
+            stats["songs"]["soulmate"] = song_by(stats["soulmate"]["common"][0][0])
     media = fetch_media(nd, stats["songs"], out) if nd and listens and not wrapped_up else {}
     big = lambda k: (media.get(k) or {}).get("cover_lg") or (media.get(k) or {}).get("cover")
     cover = big("artist") or big("summary")

@@ -8,7 +8,7 @@ Your own year-in-music recap, built from your **ListenBrainz** and/or **Last.fm*
 
 *Each row shows the same demo data rendered with a different design seed.*
 
-- Animated full-screen slides: minutes listened, top artists, songs, albums, genres, new artists you discovered, peak month and hour, listening streaks, stats about your library, and (in year recaps) which top artist you're a top % listener of on ListenBrainz
+- Animated full-screen slides: minutes listened, top artists, songs, albums, genres, new artists you discovered, peak month and hour, listening streaks, stats about your library, and (in year recaps) which top artist you're a top % listener of on ListenBrainz, plus your listening soulmate (your most similar ListenBrainz user and the artists you share)
 - Slides Spotify doesn't make: guess your top artist before the reveal, your loyalty score, comebacks (artists back after a year or more away), who rose and who faded since last month or year, the median release year of what you played (time machine), your longest non-stop session (rabbit hole), the song you played on a loop, your favourite artist-to-artist segue, the song you binged for a week and dropped, and how much of it was lossless
 - Every slide plays a matching song from your own Navidrome library
 - **Badges to brag about**: year recaps rank your listening time and how far you roamed, from Casual Listener to Never Takes Them Off and Homebody to Interdimensional Traveller, as an emblem whose shape, ribbon and laurels come from the design seed and whose metal comes from the rank (bronze up to holographic). Month recaps unlock GitHub-style achievements (Night Owl, On Fire, Deep Diver, Time Traveller and more) in bronze, x2 and x3 tiers
