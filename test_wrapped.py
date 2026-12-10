@@ -62,11 +62,13 @@ page = render(s2, 2026, seed=3, month=5)
 for txt in ("On a loop", "rabbit hole", "favourite segue", "The fling", "The comeback", "Since last month", "class=guess"):
     assert txt in page, txt
 from design import mood, rank_of, achievements, TIME_RANKS, EXPLORE_RANKS
-assert rank_of(0, TIME_RANKS) == 0 and rank_of(60000, TIME_RANKS) == 4 and rank_of(10 ** 6, TIME_RANKS) == 5 and rank_of(150, EXPLORE_RANKS) == 2
+assert rank_of(0, TIME_RANKS) == 0 and rank_of(60000, TIME_RANKS) == 5 and rank_of(10 ** 6, TIME_RANKS) == 7 and rank_of(150, EXPLORE_RANKS) == 2
 earned = {n: tier for n, _, _, tier, _ in achievements(s2)}
-assert earned == {"Ride or Die": 2, "Audiophile": 0}, earned  # all plays on the top 5: gold; 4/7 lossless: bronze; 7 years: no traveller
+assert earned == {"Ride or Die": 6, "Audiophile": 0}, earned  # all plays on the top 5: holographic; 4/7 lossless: bronze; 7 years: no traveller
 nov = render(s2, 2026, seed=3, month=5)
-assert "Badges earned" in nov and "2 of 11" in nov and "class=emb" not in nov  # monthly: achievements, no rank emblems
+assert "class=\"a ach holo" in nov and ">Holographic</i>" in nov  # the top tier: named tag, shimmering
+assert {n: t for n, _, _, t, _ in achievements({**s2, "soulmate": {"match": .21}})}["Kindred Spirit"] == 3  # 21%: sapphire
+assert "Badges earned" in nov and "2 of 16" in nov and "class=emb" not in nov  # monthly: achievements, no rank emblems
 assert not any(x in nov for x in ("Loyalty score", "Audiophile check", "Time machine", "Navidrome library"))  # badges cover these; library is all-time
 yr = render(s2, 2026, seed=3)
 assert yr.count("class=emb") == 2 and "Badges earned" not in yr and "Next: <b>Daily Commuter</b>" in yr
@@ -97,9 +99,9 @@ assert "34,011" in idx and "A&amp;B" in idx and "in progress" in idx and "4 reca
 from design import year_badges
 assert sorted(year_badges([("2026-11", {"badges": [["Night Owl", 250, "moon", 0], ["On Fire", 10, "flame", 1]]}),
                            ("2026-09", {"badges": [["Night Owl", 250, "moon", 2]]}), ("2026", {})])) == [["Night Owl", 250, "moon", 2], ["On Fire", 10, "flame", 1]]
-assert 'aria-label="Headphone Regular, rank 3 of 6"' in idx and "HOMEBODY" in idx and re.search(r'id="bg\d+-2026"', idx)
-assert "Achievements: Night Owl x3, On Fire x2" in idx  # September's gold rolls up to the year
-assert "Night Owl x3" in idx.split('href="2026-09/"')[1] and "On Fire x2, Night Owl" in idx
+assert 'aria-label="Headphone Regular, rank 3 of 8"' in idx and "HOMEBODY" in idx and re.search(r'id="bg\d+-2026"', idx)
+assert "Achievements: Night Owl (gold), On Fire (silver)" in idx  # September's gold rolls up to the year
+assert "Night Owl (gold)" in idx.split('href="2026-09/"')[1] and "On Fire (silver), Night Owl" in idx
 # a year still in progress: a skeleton gift on the overview, no link, no numbers; its own page is the same gift
 json.dump({"minutes": 34011, "artist": "A&B", "partial": True}, open(f"{site}/2026/meta.json", "w"))
 build_index(site)
@@ -246,5 +248,9 @@ assert soulmate(2023, art, "me", now=datetime(2026, 3, 1)) is None and soulmate(
 yr = render({**s2, "soulmate": sm}, 2025, seed=3)
 assert "Your listening soulmate" in yr and "20%</b> musical match" in yr and "on repeat" in yr
 assert "on repeat" not in render({**s2, "soulmate": {**sm, "common": []}}, 2025, seed=3)
-assert "soulmate" not in render({**s2, "soulmate": sm}, 2025, seed=3, month=5)
+assert "Your listening soulmate" in render({**s2, "soulmate": sm}, 2025, seed=3, month=5)  # months too (and their Kindred Spirit)
+urls = []
+wrapped.get = lambda url, headers=None, raw=False: urls.append(url) or ({"payload": [{"user_name": "gvt", "similarity": .2}]} if "similar" in url else (b"", ""))
+assert soulmate(2025, art, "me", now=datetime(2026, 1, 3), month=12)["common"] == [] and "range=month" in urls[-1]
+assert soulmate(2025, art, "me", now=datetime(2026, 1, 3), month=10) is None
 print("soulmate ok")

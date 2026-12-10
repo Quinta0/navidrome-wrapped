@@ -438,11 +438,15 @@ def fans(year, artists, listens, lb_user=None, now=None):
     return sorted(rows, key=lambda r: r["share"])
 
 
-def soulmate(year, artists, lb_user, now=None):
-    """Your most similar ListenBrainz user and the top artists you share that year. ListenBrainz only has today's similar
-    users, so like fans() this is for this year and last year only."""
+def soulmate(year, artists, lb_user, now=None, month=None):
+    """Your most similar ListenBrainz user and the top artists you share that year (or month). ListenBrainz only has today's
+    similar users, so this is for this and the last year (month) only."""
     now = now or datetime.now()
-    rng = {now.year: "this_year", now.year - 1: "year"}.get(year)
+    if month:
+        pm = (now.year, now.month - 1) if now.month > 1 else (now.year - 1, 12)
+        rng = {(now.year, now.month): "this_month", pm: "month"}.get((year, month))
+    else:
+        rng = {now.year: "this_year", now.year - 1: "year"}.get(year)
     if not (rng and lb_user):
         return None
     try:
@@ -455,7 +459,7 @@ def soulmate(year, artists, lb_user, now=None):
     except Exception as ex:  # a slide isn't worth failing the build over
         print(f"  soulmate: skip: {ex!r}", file=sys.stderr)
         return None
-    theirs = {key(a["artist_name"])[0] for a in p.get("artists") or []} if p.get("from_ts", 0) >= period_range(year)[0] - 2 * 86400 else set()
+    theirs = {key(a["artist_name"])[0] for a in p.get("artists") or []} if p.get("from_ts", 0) >= period_range(year, month)[0] - 2 * 86400 else set()
     return {"user": best["user_name"], "match": best["similarity"], "common": [[a, n] for a, n in artists if key(a)[0] in theirs][:5]}
 
 
@@ -506,14 +510,15 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
     stats = compute(listens, library, prior["last"], prior["prev"], start, end)
     os.makedirs(out, exist_ok=True)
     wrapped_up = not month and time.time() < datetime(year, 12, 25).timestamp()  # a closed gift until 25 December: no stats page, no audio
+    def song_by(artist):  # your most played library song by an artist
+        c = Counter(l["song"]["id"] for l in listens if l["song"] and l["artist"] == artist)
+        return library_index(library)["by_id"][c.most_common(1)[0][0]] if c else None
     if not month and listens and not wrapped_up:
-        def song_by(artist):  # your most played library song by an artist
-            c = Counter(l["song"]["id"] for l in listens if l["song"] and l["artist"] == artist)
-            return library_index(library)["by_id"][c.most_common(1)[0][0]] if c else None
         stats["fans"] = fans(year, stats["artists"], listens, os.environ.get("LB_USER"))
         if isinstance(stats["fans"], list):  # the slide plays the artist you rank highest for
             stats["songs"]["fans"] = song_by(stats["fans"][0]["artist"])
-        stats["soulmate"] = soulmate(year, stats["artists"], os.environ.get("LB_USER"))
+    if listens and not wrapped_up:  # months too: it feeds their Kindred Spirit badge
+        stats["soulmate"] = soulmate(year, stats["artists"], os.environ.get("LB_USER"), month=month)
         if stats["soulmate"] and stats["soulmate"]["common"]:  # plays the top artist you share
             stats["songs"]["soulmate"] = song_by(stats["soulmate"]["common"][0][0])
     media = fetch_media(nd, stats["songs"], out) if nd and listens and not wrapped_up else {}
@@ -530,7 +535,7 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
                "cover": cover, "partial": end > time.time(), "sealed": wrapped_up, "seed": seed,
                # a month's badges for its overview card; the year's card rolls them up from these
                "badges": [[n, hue, ic, tier] for n, hue, ic, tier, _ in achievements(stats)] if month and listens else None,
-               "ranks": card_badges(stats) if not month and listens else None, "sig": 1,
+               "ranks": card_badges(stats) if not month and listens else None, "sig": 2,
                "fans": "pending" if stats.get("fans") == "pending" else None},  # the year's rank emblems for its card
               open(os.path.join(out, "meta.json"), "w"))
     print(f"{len(listens)} listens -> {out}/index.html (design seed {seed}, set THEME_SEED to keep it)")
@@ -544,7 +549,7 @@ def built_meta(site, y, m):
         return None
     if meta.get("fans") == "pending":  # ListenBrainz hadn't rolled its year stats over yet: rebuild for the top listener slide
         return None
-    return meta if "badges" in meta and (m or "sig" in meta) and os.path.isfile(os.path.join(site, slug(y, m), "index.html")) else None
+    return meta if "badges" in meta and (m or meta.get("sig", 0) >= 2) and os.path.isfile(os.path.join(site, slug(y, m), "index.html")) else None
 
 
 def missing(site, first_ts, mode, now=None, empty=()):

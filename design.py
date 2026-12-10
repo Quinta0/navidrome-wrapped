@@ -148,6 +148,8 @@ class Gen:
                       "ribbon": rb.choice(["notch", "flat", "swallow"]), "laurel": rb.random() < .5,
                       "pips": rb.choice(["dots", "stars", "bars"]), "ring": rb.choice(["solid", "dashed", "double"]),
                       "tilt": rb.randint(-6, 6)}
+        if rb.random() < .3:  # drawn last: the picks above stay what they were for every seed
+            self.badge["shape"] = rb.choice(["star", "flower"])
 
     # ---- primitives ----
     def uid(self, p):
@@ -598,7 +600,7 @@ class Gen:
 
     def emblem(self, i, title, ic, t, caption):
         """Year-recap rank badge on a slide, with its caption."""
-        svg = (f'<svg viewBox="0 0 100 100" role=img aria-label="{e(title)}, rank {i + 1} of 6" '
+        svg = (f'<svg viewBox="0 0 100 100" role=img aria-label="{e(title)}, rank {i + 1} of {len(METALS)}" '
                f'style="transform:rotate({self.badge["tilt"]}deg)">{self.emblem_body(i, title, ic)}</svg>')
         return self.anim(f'<span class=emb>{svg}<small>{caption}</small></span>', t)
 
@@ -612,7 +614,10 @@ class Gen:
             f"{48 + (r1 if k % 2 == 0 or r2 is None else r2) * math.sin(math.radians(off + k * 360 / n)):.1f}" for k in range(n)) + "Z"
         d = {"circle": "M50,6 A42,42 0 1 1 49.99,6Z", "hexagon": poly(6, 44), "octagon": poly(8, 44, None, -67.5),
              "seal": poly(28, 44, 39), "diamond": "M50,2 L95,48 L50,94 L5,48Z",
-             "shield": "M50,4 L88,16 V48 C88,74 72,90 50,98 C28,90 12,74 12,48 V16Z"}[st["shape"]]
+             "shield": "M50,4 L88,16 V48 C88,74 72,90 50,98 C28,90 12,74 12,48 V16Z", "star": poly(16, 46, 36),
+             "flower": "M50,8" + "".join(  # ten petals: arcs bulging out between points on a circle
+                 f" Q{50 + 54 * math.sin(math.radians(k * 36 + 18)):.1f},{48 - 54 * math.cos(math.radians(k * 36 + 18)):.1f} "
+                 f"{50 + 40 * math.sin(math.radians(k * 36 + 36)):.1f},{48 - 40 * math.cos(math.radians(k * 36 + 36)):.1f}" for k in range(10)) + "Z"}[st["shape"]]
         ink = "#1d1d22"
         body = f'<defs><linearGradient id="{gid}" x1="0" y1="0" x2="1" y2="1">{grad}</linearGradient></defs>'
         if st["laurel"]:
@@ -627,14 +632,16 @@ class Gen:
         body += f'<circle cx="50" cy="48" r="29" fill="none" stroke="{ink}" stroke-opacity=".3" stroke-width="1.5"{dash}/>'
         if st["ring"] == "double":
             body += f'<circle cx="50" cy="48" r="25.5" fill="none" stroke="{ink}" stroke-opacity=".2" stroke-width="1"/>'
-        for k in range(6):  # rank pips over the icon: filled up to the rank
-            a = math.radians(-90 + (k - 2.5) * 13)
+        for k in range(len(METALS)):  # rank pips over the icon: filled up to the rank
+            a = math.radians(-90 + (k - 3.5) * 11)
             x, y, on = 50 + 35 * math.cos(a), 48 + 35 * math.sin(a), k <= i
             op = ".75" if on else ".2"
             body += {"dots": f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2" fill="{ink}" opacity="{op}"/>',
-                     "bars": f'<rect x="{x - 1.2:.1f}" y="{y - 2.8:.1f}" width="2.4" height="5.6" rx="1" fill="{ink}" opacity="{op}" transform="rotate({(k - 2.5) * 13:.0f} {x:.1f} {y:.1f})"/>',
+                     "bars": f'<rect x="{x - 1.2:.1f}" y="{y - 2.8:.1f}" width="2.4" height="5.6" rx="1" fill="{ink}" opacity="{op}" transform="rotate({(k - 3.5) * 11:.0f} {x:.1f} {y:.1f})"/>',
                      "stars": f'<path d="M{x:.1f},{y - 2.8:.1f}L{x + .9:.1f},{y - .9:.1f}L{x + 2.8:.1f},{y:.1f}L{x + .9:.1f},{y + .9:.1f}L{x:.1f},{y + 2.8:.1f}L{x - .9:.1f},{y + .9:.1f}L{x - 2.8:.1f},{y:.1f}L{x - .9:.1f},{y - .9:.1f}Z" fill="{ink}" opacity="{op}"/>'}[st["pips"]]
         body += icon(ic, 37, 34, 26, ink, 2.2).replace('<g ', '<g opacity=".8" ', 1)
+        if i >= 4:  # decal: a sparkle per rank from sapphire up, on the top-right shoulder
+            body += sparkles(i - 3, 50, 48, 46, "#fff", 4, -75)
         rib = {"notch": "M2,80 H98 L93,88.5 L98,97 H2 L7,88.5Z", "flat": "M6,80 H94 Q97,80 97,83 V94 Q97,97 94,97 H6 Q3,97 3,94 V83 Q3,80 6,80Z",
                "swallow": "M0,82 L10,80 H90 L100,82 L95,89 L100,96 L90,98 H10 L0,96 L5,89Z"}[st["ribbon"]]
         body += (f'<path d="{rib}" fill="{ink}"/><text x="50" y="89.2" text-anchor="middle" dominant-baseline="middle" font-size="{min(9, 80 / (.68 * max(1, len(title)))):.1f}" '
@@ -704,13 +711,18 @@ class Gen:
         """GitHub-style badge grid: a coloured disc with its icon, a metal ring for the tier, an x2/x3 tag."""
         cells = ""
         for k, (name, hue, ic, tier, cap) in enumerate(items):
-            gid = self.uid("ag")
-            tag = f'<i style="background:{TIER_RINGS[tier]}">x{tier + 1}</i>' if tier else ""
+            gid, rid = self.uid("ag"), self.uid("ar")
+            tname, stops = TIERS[tier]
+            grad = lambda: "".join(f'<stop offset="{j / (len(stops) - 1):.2f}" stop-color="{c}"/>' for j, c in enumerate(stops))
+            tag = f'<i style="background:linear-gradient(135deg,{",".join(stops)})">{tname}</i>' if tier else ""
             svg = (f'<svg viewBox="0 0 64 64" aria-hidden=true><defs><linearGradient id="{gid}" x1="0" y1="0" x2="1" y2="1">'
-                   f'<stop offset="0" stop-color="hsl({hue} 75% 64%)"/><stop offset="1" stop-color="hsl({hue + 25} 70% 38%)"/></linearGradient></defs>'
-                   f'<circle cx="32" cy="32" r="28" fill="url(#{gid})" stroke="{TIER_RINGS[tier]}" stroke-width="4"/>'
-                   f'<circle cx="32" cy="32" r="22" fill="none" stroke="#fff" stroke-opacity=".25"/>{icon(ic, 19, 19, 26, "#fff", 2.2)}</svg>')
-            cells += self.anim(f'<span>{svg}{tag}</span><b>{e(name)}</b><small>{e(cap)}</small>', t + k * .08, cls="ach")
+                   f'<stop offset="0" stop-color="hsl({hue} 75% 64%)"/><stop offset="1" stop-color="hsl({hue + 25} 70% 38%)"/></linearGradient>'
+                   f'<linearGradient id="{rid}" x1="0" y1="0" x2="1" y2="1">{grad()}</linearGradient></defs>'
+                   f'<circle cx="32" cy="32" r="28" fill="url(#{gid})" stroke="url(#{rid})" stroke-width="{4 + (tier >= 3)}"/>'
+                   f'<circle cx="32" cy="32" r="22" fill="none" stroke="#fff" stroke-opacity=".25"/>{icon(ic, 19, 19, 26, "#fff", 2.2)}'
+                   f'{sparkles(tier - 2, 32, 32, 30, stops[0], 3.4) if tier >= 3 else ""}</svg>')
+            cells += self.anim(f'<span>{svg}{tag}</span><b>{e(name)}</b><small>{e(cap)}</small>', t + k * .08,
+                               cls="ach holo" if tier == len(TIERS) - 1 else "ach")
         return f"<div class=achs>{cells}</div>"
 
     def chart(self, values, labels, t):
@@ -998,7 +1010,9 @@ small{opacity:.85}.lbl{display:block;opacity:.9}.lbl b{font-weight:inherit;opaci
 .emb small{font-size:14px;line-height:1.35;max-width:15em;opacity:.9}
 .achs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 10px;margin:1.1em 0;text-align:center}
 .ach>span{position:relative;display:block;width:64px;margin:0 auto}.ach svg{display:block;width:64px;height:64px}
-.ach i{position:absolute;right:-8px;bottom:0;padding:1px 7px;border-radius:99px;font:800 12px/1.5 var(--body);font-style:normal;color:#1d1d22;box-shadow:0 2px 6px #0004}
+.ach i{position:absolute;right:-14px;bottom:-2px;padding:1px 6px;font-size:10px!important;border-radius:99px;font:800 12px/1.5 var(--body);font-style:normal;color:#1d1d22;box-shadow:0 2px 6px #0004}
+.ach.holo svg{animation:holo 5s linear infinite}@keyframes holo{to{filter:hue-rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.ach.holo svg{animation:none}}
 .ach b{display:block;margin-top:6px;font-size:13px;line-height:1.2}.ach small{display:block;font-size:11px;line-height:1.3;opacity:.75}
 /* guess */
 .guess{display:grid;gap:10px;margin:1.2em 0 .6em;text-align:left}
@@ -1244,13 +1258,13 @@ def smooth(pts, closed=False):
 
 # (yearly threshold, title, unit): a rank for how much you listened and how far you roamed (year recaps only)
 TIME_RANKS = [(0, "Casual Listener"), (5000, "Daily Commuter"), (15000, "Headphone Regular"), (30000, "Certified Audiophile"),
-              (60000, "Human Jukebox"), (100000, "Never Takes Them Off")]
-EXPLORE_RANKS = [(0, "Homebody"), (50, "Weekend Wanderer"), (150, "Crate Digger"), (400, "Cartographer"),
-                 (800, "Globetrotter"), (1500, "Interdimensional Traveller")]
-# rank 1..6: bronze, silver, gold, platinum, diamond, holographic (gradient stops, light to dark)
+              (45000, "Human Jukebox"), (60000, "Walking Soundtrack"), (80000, "Volume Eleven"), (100000, "Never Takes Them Off")]
+EXPLORE_RANKS = [(0, "Homebody"), (50, "Weekend Wanderer"), (150, "Crate Digger"), (300, "Backpacker"), (500, "Cartographer"),
+                 (800, "Globetrotter"), (1100, "Deep Space Explorer"), (1500, "Interdimensional Traveller")]
+# rank 1..8: bronze, silver, gold, platinum, sapphire, ruby, diamond, holographic (gradient stops, light to dark)
 METALS = [["#f0b27a", "#b06a2c", "#7a4318"], ["#f4f6f8", "#b8c0c8", "#7d8791"], ["#ffe48a", "#e0a81e", "#9c6b00"],
-          ["#ffffff", "#d7dde3", "#9aa6b2"], ["#e9fdff", "#8fe3f2", "#3fa9c4"],
-          ["#ffd1f0", "#c8b6ff", "#9ee7ff", "#b6ffcf", "#fff1a8"]]
+          ["#ffffff", "#d7dde3", "#9aa6b2"], ["#d6e4ff", "#6f95ea", "#2f55b8"], ["#ffd3da", "#e55a72", "#a3203a"],
+          ["#e9fdff", "#8fe3f2", "#3fa9c4"], ["#ffd1f0", "#c8b6ff", "#9ee7ff", "#b6ffcf", "#fff1a8"]]
 # the signature badge's centre glyphs, filled, in a 24 box
 SIGILS = {
     "note": "M9 18a3 3 0 1 1-2-2.83V5l12-2.2v12a3 3 0 1 1-2-2.83V6.4l-8 1.5Z",
@@ -1266,7 +1280,19 @@ SIGILS = {
     "flame": "M12 22c-4.4 0-7.5-3-7.5-7 0-4.3 3.6-6.4 4.6-11 2.6 1.6 3.1 4.4 2.9 6.2 1.1-.9 1.6-2.3 1.6-3.7 2.6 2 5.9 5.3 5.9 8.6 0 4-3.1 6.9-7.5 6.9Z",
     "planet": "M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12ZM1.5 17.5c-.9-1.6 3.6-5.2 10-8.1s12.1-4 13-2.4l-1.7.6c-.6-.4-4.4.3-10.4 3.1S3.3 16.3 3.3 16.9Z",
 }
-TIER_RINGS = ["#cd7f32", "#c3cad2", "#f2c94c"]  # monthly achievements: bronze, silver (x2), gold (x3)
+# monthly achievement tiers: (name, ring gradient stops); the rank metals minus platinum
+TIERS = [(n, METALS[i]) for n, i in (("Bronze", 0), ("Silver", 1), ("Gold", 2), ("Sapphire", 4), ("Ruby", 5), ("Diamond", 6), ("Holographic", 7))]
+
+
+def sparkles(n, cx, cy, r, color, size=3.2, start=-60):
+    """Decal: n four-point sparkles spread along an arc of radius r around (cx, cy), for the top tiers and ranks."""
+    out = ""
+    for k in range(n):
+        a = math.radians(start + k * 34)
+        x, y, z = cx + r * math.cos(a), cy + r * math.sin(a), size * (1 - .12 * (k % 2))
+        out += (f'<path d="M{x:.1f},{y - z:.1f}Q{x:.1f},{y:.1f} {x + z:.1f},{y:.1f}Q{x:.1f},{y:.1f} {x:.1f},{y + z:.1f}'
+                f'Q{x:.1f},{y:.1f} {x - z:.1f},{y:.1f}Q{x:.1f},{y:.1f} {x:.1f},{y - z:.1f}Z" fill="{color}"/>')
+    return out
 # 24-unit line icons, drawn in currentColor
 ICONS = {
     "headphones": '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="7" rx="1.8"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.8"/>',
@@ -1279,6 +1305,11 @@ ICONS = {
     "hourglass": '<path d="M6 2.5h12M6 21.5h12M7.5 2.5v3.5L12 12l-4.5 6v3.5M16.5 2.5v3.5L12 12l4.5 6v3.5"/>',
     "wave": '<path d="M3 12h1.5M7 8.5v7M11 4.5v15M15 7v10M19 10v4M21.5 12H21"/>',
     "heart": '<path d="M12 20.5s-8-5.2-8-10.8a4.4 4.4 0 0 1 8-2.6 4.4 4.4 0 0 1 8 2.6c0 5.6-8 10.8-8 10.8z"/>',
+    "users": '<circle cx="8.5" cy="8" r="3.5"/><circle cx="16.5" cy="9.5" r="3"/><path d="M2.5 20.5a6 6 0 0 1 12 0M13.5 15.2a5 5 0 0 1 8 4.3"/>',
+    "palette": '<path d="M12 2.5a9.5 9.5 0 0 0 0 19c1.4 0 2-1 1.4-2.2-.7-1.4.2-2.8 1.7-2.8h2.4a4 4 0 0 0 4-4c0-5.5-4.3-10-9.5-10z"/><circle cx="7.5" cy="11" r="1.3" fill="currentColor"/><circle cx="10.5" cy="6.8" r="1.3" fill="currentColor"/><circle cx="15.5" cy="7.2" r="1.3" fill="currentColor"/>',
+    "disc": '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5"/>',
+    "needle": '<path d="M4 20l9-9"/><circle cx="15.5" cy="8.5" r="3.5"/><path d="M18 6l3-3"/>',
+    "lunch": '<path d="M5 2.5v7a2 2 0 0 0 4 0v-7M7 9.5v12M17 21.5v-19c-2.5 1.5-3.5 4-3.5 8h3.5"/>',
     "calendar": '<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="M15 13h3v3h-3z" fill="currentColor"/>',
 }
 
@@ -1297,26 +1328,32 @@ def achievements(s):
     """Monthly badges, GitHub-achievement style: [(name, hue, icon, tier 0..2, caption)] for each one earned."""
     h, wd, se = s["hours"], s["weekdays"], s.get("session")
     ses_h = (se["end"] - se["start"]).total_seconds() / 3600 if se else 0
-    defs = [  # name, hue, icon, value, (bronze, silver, gold), caption; Time Traveller counts down
-        ("Night Owl", 250, "moon", sum(h[0:5]), (15, 50, 120), "{v:,} plays after midnight"),
-        ("Early Bird", 40, "sun", sum(h[5:9]), (15, 50, 120), "{v:,} plays before 9am"),
-        ("On Repeat", 320, "repeat", (s.get("loop") or {}).get("n", 0), (5, 10, 20), "one song {v} times in a row"),
-        ("Deep Diver", 200, "spiral", ses_h, (3, 5, 8), "a {v:.1f} hour session"),
-        ("Explorer", 160, "compass", s["n_new"], (5, 15, 40), "{v} new artists"),
-        ("On Fire", 10, "flame", s["streak"], (7, 14, 25), "{v} days in a row"),
-        ("Marathoner", 280, "headphones", s["minutes"], (1500, 3000, 6000), "{v:,} minutes"),
-        ("Ride or Die", 345, "heart", s.get("loyalty", 0) * 100, (50, 70, 85), "{v:.0f}% on the top 5"),
-        ("Weekend Warrior", 120, "calendar", (wd[5] + wd[6]) / max(1, sum(wd)) * 100 if sum(wd) >= 50 else 0, (40, 50, 60), "{v:.0f}% on weekends"),
-        ("Audiophile", 185, "wave", s.get("lossless", 0) * 100 if s.get("formats") and s["formats"][0][0] != "?" else 0, (50, 80, 95), "{v:.0f}% lossless"),
+    defs = [  # name, hue, icon, value, thresholds for the 7 TIERS (bronze..holographic), caption; Time Traveller counts down
+        ("Night Owl", 250, "moon", sum(h[0:5]), (15, 50, 120, 200, 300, 450, 600), "{v:,} plays after midnight"),
+        ("Early Bird", 40, "sun", sum(h[5:9]), (15, 50, 120, 200, 300, 450, 600), "{v:,} plays before 9am"),
+        ("Lunch Break", 95, "lunch", sum(h[12:14]), (15, 50, 120, 200, 300, 450, 600), "{v:,} plays over lunch"),
+        ("On Repeat", 320, "repeat", (s.get("loop") or {}).get("n", 0), (5, 10, 20, 30, 50, 75, 100), "one song {v} times in a row"),
+        ("Deep Diver", 200, "spiral", ses_h, (3, 5, 8, 10, 12, 16, 20), "a {v:.1f} hour session"),
+        ("Explorer", 160, "compass", s["n_new"], (5, 15, 40, 60, 90, 130, 200), "{v} new artists"),
+        ("On Fire", 10, "flame", s["streak"], (7, 14, 25, 27, 28, 30, 31), "{v} days in a row"),
+        ("Marathoner", 280, "headphones", s["minutes"], (1500, 3000, 6000, 9000, 12000, 16000, 20000), "{v:,} minutes"),
+        ("Ride or Die", 345, "heart", s.get("loyalty", 0) * 100, (50, 70, 85, 90, 94, 97, 99), "{v:.0f}% on the top 5"),
+        ("Weekend Warrior", 120, "calendar", (wd[5] + wd[6]) / max(1, sum(wd)) * 100 if sum(wd) >= 50 else 0, (40, 50, 60, 67, 75, 85, 95), "{v:.0f}% on weekends"),
+        ("Audiophile", 185, "wave", s.get("lossless", 0) * 100 if s.get("formats") and s["formats"][0][0] != "?" else 0, (50, 80, 95, 97, 98, 99, 100), "{v:.0f}% lossless"),
+        ("Genre Hopper", 60, "palette", s.get("n_genres", 0), (8, 15, 25, 35, 50, 70, 100), "{v} genres"),
+        ("Album Collector", 220, "disc", s.get("n_albums", 0), (30, 60, 120, 180, 250, 350, 500), "{v:,} albums"),
+        ("Deep Cuts", 300, "needle", s.get("n_tracks", 0), (150, 300, 600, 900, 1200, 1600, 2000), "{v:,} different songs"),
+        ("Kindred Spirit", 330, "users", (s.get("soulmate") or {}).get("match", 0) * 100, (8, 12, 16, 20, 30, 40, 55), "{v:.0f}% match with a soulmate"),
     ]
     out = [(n, hue, ic, sum(v >= x for x in th) - 1, cap.format(v=v)) for n, hue, ic, v, th, cap in defs if v >= th[0]]
     yrs = s.get("years") or []
     if len(yrs) >= 20 and s["median_year"] <= 2000:
-        out.append(("Time Traveller", 30, "hourglass", sum(s["median_year"] <= x for x in (2000, 1990, 1980)) - 1, f"median year {s['median_year']}"))
+        out.append(("Time Traveller", 30, "hourglass", sum(s["median_year"] <= x for x in (2000, 1995, 1990, 1985, 1980, 1975, 1970)) - 1,
+                    f"median year {s['median_year']}"))
     return out
 
 
-ACHIEVEMENT_COUNT = 11
+ACHIEVEMENT_COUNT = 16
 
 
 def card_badges(s):
@@ -1399,7 +1436,7 @@ def render(s, year, media=None, seed=None, month=None):
             lambda t: g.text(f"You’re <b>#{f0['rank']}</b> of {f0['users']:,} listeners" if f0["rank"] else
                              f"Your {f0['plays']:,} plays, against an average of {f0['mean']:,.0f} across {f0['users']:,} listeners", t, "sub")]
             + ([lambda t: g.ranks([(f"{e(r['artist'])} <em>top {r['top']:g}%</em>", r["plays"]) for r in fan[1:]], t)] if len(fan) > 1 else [])))
-    if not month and (sm := s.get("soulmate")):
+    if sm := s.get("soulmate"):
         slides.append(("soulmate", "Your listening soulmate", [
             lambda t: g.headline(sm["user"], t),
             lambda t: g.text(f"<b>{sm['match'] * 100:.0f}%</b> musical match on ListenBrainz", t),
@@ -1660,7 +1697,9 @@ TEASE_CSS = """
   animation:sk 1.6s linear infinite}
 .fig.sk i{height:48px;margin:8px 0}.sk-row{display:flex;gap:24px;margin-top:24px}.sk-row i{width:48px;height:48px;border-radius:50%}
 @keyframes sk{from{background-position:100% 0}to{background-position:0 0}}
-.tz-msg{margin-top:24px!important;color:var(--text-2);min-height:24px}.tz-msg b{font-weight:500;color:var(--ink)}
+.tz-msg{margin-top:24px!important;color:var(--text-2);min-height:24px}
+.tz-clock{margin-top:4px!important;font-variant-numeric:tabular-nums;color:var(--text-3);letter-spacing:.04em}
+.fig.sk .gl{display:block;height:48px;margin:8px 0;font-size:44px;line-height:48px;color:var(--text-3);font-variant-numeric:tabular-nums}.tz-msg b{font-weight:500;color:var(--ink)}
 .gift{position:relative;width:160px;height:160px;border-radius:6px;background:var(--sunken);
   background-image:linear-gradient(90deg,#0000 44%,var(--light) 44% 56%,#0000 56%),linear-gradient(#0000 44%,var(--light) 44% 56%,#0000 56%)}
 .gift::before{content:"";position:absolute;left:-6px;right:-6px;top:0;height:34px;border-radius:6px;background:var(--highlight);
@@ -1675,18 +1714,31 @@ TEASE_MSGS = ["Nice try. It’s still wrapped.", "No peeking. {left} to go.", "S
               "Okay, it helped a little. Still no.", "It rattles. Sounds like a lot of minutes.",
               "The bow stays tied until 25 December {year}.", "Your year isn’t done yet. Neither are your headphones.",
               "Persistent. We respect that.", "Every poke adds a day. (It doesn’t. But imagine.)", "We’re telling the elves.",
-              "Achievement unlocked: <b>Professional Peeker</b>", "Still wrapped.", "Yep. Still wrapped."]
+              "Achievement unlocked: <b>Professional Peeker</b>", "Was that a bass drop? No. Still wrapped.",
+              "Try shaking your phone. (It won’t open. But it’s fun.)", "The minutes are counting themselves in there.",
+              "Still wrapped.", "Yep. Still wrapped."]
 TEASE_JS = """<script>
-const TZ=%s;
+const TZ=%s,still=matchMedia('(prefers-reduced-motion:reduce)').matches,pokes=[];
 document.querySelectorAll('.tease').forEach(el=>{
-  let n=0;const m=el.querySelector('.tz-msg'),nx=+el.dataset.year,d=Math.max(1,Math.ceil((new Date(nx,11,25)-Date.now())/864e5)),
-    left=`${d} day${d==1?'':'s'}`;
+  let n=0;const m=el.querySelector('.tz-msg'),nx=+el.dataset.year,end=new Date(nx,11,25),d=Math.max(1,Math.floor((end-Date.now())/864e5)),
+    left=`${d} day${d==1?'':'s'}`,clock=el.querySelector('.tz-clock'),fig=el.querySelector('.fig.sk'),sk=fig.innerHTML;
   m.innerHTML=`Unwraps 25 December ${nx} · <b>${left} to go</b>`;
-  const poke=()=>{n++;el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake');
+  // a live countdown, down to the second
+  const p2=x=>String(x).padStart(2,'0'),tick=()=>{const t=Math.max(0,end-Date.now())/1e3|0;
+    clock.textContent=`${t/86400|0}d ${p2(t/3600%%24|0)}:${p2(t/60%%60|0)}:${p2(t%%60)}`};tick();setInterval(tick,1000);
+  // the hidden number flickers through made-up values, then hides again: it's in there, honest
+  const glitch=()=>{if(still)return;let k=0;clearInterval(fig.t);fig.t=setInterval(()=>{
+    fig.innerHTML=k++<9?`<span class=gl>${'██,███'.replace(/█/g,()=>'█▓▒░0123456789'[Math.random()*14|0])}</span>`:(clearInterval(fig.t),sk)},60)};
+  const poke=()=>{n++;el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake');glitch();
     el.style.setProperty('--peek',n>=TZ.length?0:Math.min(n,8)/8);  // the lid creeps up, then gets slammed shut
     m.innerHTML=TZ[Math.min(n,TZ.length)-1].replace('{left}',left).replace('{year}',nx)};
-  el.addEventListener('click',ev=>{ev.preventDefault();poke()});
+  pokes.push(poke);
+  el.addEventListener('click',ev=>{ev.preventDefault();ask();poke()});
   el.addEventListener('keydown',ev=>{if(ev.key=='Enter'||ev.key==' '){ev.preventDefault();poke()}})});
+// shake the phone to shake the gift (iOS asks for motion access on the first tap)
+let asked=0,last=0;const ask=()=>{if(!asked++&&window.DeviceMotionEvent?.requestPermission)DeviceMotionEvent.requestPermission().catch(()=>{})};
+addEventListener('devicemotion',ev=>{const a=ev.acceleration||ev.accelerationIncludingGravity;if(!a)return;
+  const f=Math.hypot(a.x,a.y,a.z)-(ev.acceleration?0:9.8);if(f>14&&Date.now()-last>600){last=Date.now();pokes.forEach(p=>p())}});
 </script>""" % json.dumps(TEASE_MSGS)
 
 
@@ -1695,20 +1747,20 @@ def tease(year, i=0):
     return (f'<div class="hero tease rv" role=button tabindex=0 aria-label="The {year} recap, still wrapped" data-year={year} style="--i:{i}">'
             f'<div><p class=lbl>The whole year so far<i class=chip>still wrapped</i></p><p class="fig sk"><i style="width:min(5.5em,100%)"></i></p>'
             f'<p class=sk><i style="width:min(14em,100%)"></i></p><p class="sk sk-row"><i></i><i></i></p>'
-            f'<p class=tz-msg aria-live=polite>Unwraps 25 December {year}</p></div><div class=gift aria-hidden=true></div></div>')
+            f'<p class=tz-msg aria-live=polite>Unwraps 25 December {year}</p><p class=tz-clock aria-hidden=true></p></div><div class=gift aria-hidden=true></div></div>')
 
 
 def tease_page(year):
     """site/<year>/index.html before the year is over."""
     body = (f'<header class="wrap top"><a href="../">Wrapped</a></header><main class=wrap><div class=intro><h1>{year} isn’t over yet</h1>'
             f'<p>Your year in music unwraps on 25 December. Until then, keep listening.</p></div>{tease(year)}</main>')
-    return (kanso_head(f"{year} · Wrapped") + f"<style>{kanso_fonts(body + ' '.join(TEASE_MSGS) + '0123456789 days to go ·')}"
+    return (kanso_head(f"{year} · Wrapped") + f"<style>{kanso_fonts(body + ' '.join(TEASE_MSGS) + '0123456789 days to go ·:█▓▒░,')}"
             f"{KANSO_CSS}{INDEX_CSS}{TEASE_CSS}</style>{body}{TEASE_JS}</html>")
 
 
 def ach_text(items):
     """Earned achievements as plain words, highest tier first: 'Night Owl x3, On Fire x2'."""
-    return ", ".join(n + (f" x{tier + 1}" if tier else "") for n, _, _, tier in sorted(items or [], key=lambda x: -x[3]))
+    return ", ".join(n + (f" ({TIERS[tier][0].lower()})" if tier else "") for n, _, _, tier in sorted(items or [], key=lambda x: -x[3]))
 
 
 def index_page(recaps):
@@ -1732,7 +1784,7 @@ def index_page(recaps):
                 ranks = ""
                 if m.get("ranks") and m.get("seed") is not None:  # the year's rank emblems, drawn from its design seed
                     g = Gen(m["seed"])
-                    ranks = "".join(f'<span><svg viewBox="0 0 100 100" role=img aria-label="{e(t)}, rank {i + 1} of 6" style="rotate:{g.badge["tilt"]}deg">'
+                    ranks = "".join(f'<span><svg viewBox="0 0 100 100" role=img aria-label="{e(t)}, rank {i + 1} of {len(METALS)}" style="rotate:{g.badge["tilt"]}deg">'
                                     f'{g.emblem_body(i, t, ic)}</svg>{e(t)}</span>' for i, t, ic in m["ranks"])
                     ranks = "<p class=ranks>" + re.sub(r'\bbg(\d+)\b', rf'bg\1-{slug}', ranks) + "</p>"  # ids unique per card
                 ach = ach_text(year_badges(years[y]))
@@ -1754,7 +1806,7 @@ def index_page(recaps):
     count = f"{len(recaps)} recap{'s' if len(recaps) != 1 else ''}" if recaps else "Nothing here yet"
     teasing = "hero tease" in body
     return (kanso_head("Wrapped", "" if recaps else "<meta http-equiv=refresh content=60>")
-            + f"<style>{kanso_fonts(body + 'Your music, recapped Make your own Wrapped' + count + (' '.join(TEASE_MSGS) + '0123456789 days to go ·') * teasing)}"
+            + f"<style>{kanso_fonts(body + 'Your music, recapped Make your own Wrapped' + count + (' '.join(TEASE_MSGS) + '0123456789 days to go ·:█▓▒░,') * teasing)}"
             f"{KANSO_CSS}{INDEX_CSS}{TEASE_CSS * teasing}</style>"
             f'<header class="wrap top">Wrapped</header><main class=wrap><div class=intro><h1>Your music, recapped</h1><p>{count}</p></div>{body}'
             f'<footer><a class=link href="{REPO}">Make your own Wrapped</a></footer></main>{TEASE_JS * teasing}</html>')
