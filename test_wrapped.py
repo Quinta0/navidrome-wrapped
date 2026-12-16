@@ -129,7 +129,7 @@ assert missing(site, first, "monthly", now) == [(2025, 11), (2026, 1)]  # up to 
 hist = [{"ts": int(datetime(2025, 11, 3).timestamp()), "artist": "Old", "title": "a", "album": "x", "secs": 200},
         {"ts": int(datetime(2025, 12, 3).timestamp()), "artist": "Old", "title": "a", "album": "x", "secs": 200},
         {"ts": int(datetime(2025, 12, 4).timestamp()), "artist": "Fresh", "title": "b", "album": "y", "secs": 200}]
-wrapped.history = lambda env, start, end: [dict(l) for l in hist if start <= l["ts"] <= end]
+wrapped.history = lambda env, start, end, library=(): [dict(l) for l in hist if start <= l["ts"] <= end]
 wrapped.CACHE = tempfile.mkdtemp()
 site = tempfile.mkdtemp()
 wrapped.backfill(lambda k: None, site, "monthly", [], None, seed=1)
@@ -254,3 +254,26 @@ wrapped.get = lambda url, headers=None, raw=False: urls.append(url) or ({"payloa
 assert soulmate(2025, art, "me", now=datetime(2026, 1, 3), month=12)["common"] == [] and "range=month" in urls[-1]
 assert soulmate(2025, art, "me", now=datetime(2026, 1, 3), month=10) is None
 print("soulmate ok")
+# Navidrome's own play history: token login, paged /api/scrobble, song ids looked up in the library
+import importlib, json as _j
+wrapped = importlib.reload(wrapped)  # undo the fake get above
+class ND(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        assert _j.loads(self.rfile.read(int(self.headers["Content-Length"]))) == {"username": "u", "password": "p"}
+        self.reply({"token": "T"})
+    def do_GET(self):
+        assert self.headers["x-nd-authorization"] == "Bearer T"
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        assert q["from"] == ["100"] and q["to"] == ["999"]
+        a, b = int(q["_start"][0]), int(q["_end"][0])
+        rows = [{"id": i, "mediaFileId": "s1" if i % 2 else "gone", "submissionTime": 100 + i} for i in range(7000)][a:b]
+        self.reply(rows)
+    def reply(self, o):
+        b = _j.dumps(o).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), ND); threading.Thread(target=srv.serve_forever, daemon=True).start()
+lib = [{"id": "s1", "artist": "A", "title": "t", "album": "x", "duration": 180}]
+got = list(wrapped.nd_scrobbles(f"http://127.0.0.1:{srv.server_port}/", "u", "p", lib, 100, 999))
+assert len(got) == 3500 and got[0] == {"ts": 101, "artist": "A", "title": "t", "album": "x", "secs": 180, "mbid": None}, got[:1]
+srv.shutdown()
+print("navidrome scrobbles ok")

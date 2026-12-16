@@ -1,6 +1,6 @@
 # navidrome-wrapped
 
-Your own year-in-music recap, built from your **ListenBrainz** and/or **Last.fm** history and your **Navidrome** server. It's like Spotify Wrapped, but self-hosted.
+Your own year-in-music recap, built from your **ListenBrainz** and/or **Last.fm** history and your **Navidrome** server (or Navidrome's own play history alone). It's like Spotify Wrapped, but self-hosted.
 
 **[Website and live demos](https://quinta0.github.io/navidrome-wrapped/)**: tap through a few generated recaps before you install.
 
@@ -43,7 +43,7 @@ docker run -d -p 8080:8080 --env-file .env -v ./data:/data ghcr.io/quinta0/navid
    mkdir -p /mnt/user/appdata/navidrome-wrapped && chown 99:100 /mnt/user/appdata/navidrome-wrapped
    ```
 3. Open the **Docker** tab, click **Add Container** and pick **navidrome-wrapped** under **Template**.
-4. Fill in `LB_USER` and/or `LASTFM_USER` + `LASTFM_KEY`, and optionally the Navidrome fields (`ND_URL` is your Navidrome's LAN address, for example `http://192.168.1.10:4533`; if Navidrome runs on the same Unraid box, use the Unraid IP and Navidrome's host port). The template runs the container as `--user 99:100` and serves it on port `8085`. See the [configuration table](#configuration) for the rest.
+4. Fill in `LB_USER` and/or `LASTFM_USER` + `LASTFM_KEY`, and/or the Navidrome fields (`ND_URL` is your Navidrome's LAN address, for example `http://192.168.1.10:4533`; if Navidrome runs on the same Unraid box, use the Unraid IP and Navidrome's host port). The template runs the container as `--user 99:100` and serves it on port `8085`. See the [configuration table](#configuration) for the rest.
 5. Click **Apply**.
 6. Click the container icon and choose **Logs**. The first build can take several minutes. The current month and year are ready when you see `listens -> /data/site/...` for both. Past months and years follow after that.
 7. Open `http://<unraid-ip>:8085`, or click the icon and choose **WebUI**.
@@ -87,7 +87,7 @@ On either system, `ND_URL` only needs to be reachable from the container. Songs 
 |---|---|
 | `LB_USER`, `LB_TOKEN` | ListenBrainz username; the token is optional |
 | `LASTFM_USER`, `LASTFM_KEY` | Last.fm username + [API key](https://www.last.fm/api/account/create) |
-| `ND_URL`, `ND_USER`, `ND_PASS` | Navidrome. A LAN address is fine, since the container fetches everything it needs |
+| `ND_URL`, `ND_USER`, `ND_PASS` | Navidrome. A LAN address is fine, since the container fetches everything it needs. Navidrome builds from July 2026 on keep their own play history, which is used as a source too (merged with ListenBrainz/Last.fm without double counting), so Navidrome alone is enough |
 | `REFRESH` | `both` (default), `monthly` or `yearly`. Monthly recaps cover one month, are released on its 25th and rebuilt with the rest of the month on the 1st; the yearly recap covers Jan 1 to Dec 31, unwraps on December 25 and is rebuilt on Jan 1. Rebuilds keep the same design. On startup, the month and year in progress are built too, then every past month/year that has listens but no recap yet |
 | `THEME_SEED` | Keeps a look you like. Every run prints its seed (it's also in the page's `<meta name=generator>`); set this to reuse that design |
 

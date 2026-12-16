@@ -4,7 +4,7 @@
 Config via env vars (each source optional, set at least one of LB/Last.fm):
   LB_USER, LB_TOKEN (optional)          ListenBrainz
   LASTFM_USER, LASTFM_KEY               Last.fm (key: https://www.last.fm/api/account/create)
-  ND_URL, ND_USER, ND_PASS              Navidrome (durations, genres, library stats, slide audio)
+  ND_URL, ND_USER, ND_PASS              Navidrome (its own play history, durations, genres, library stats, slide audio)
 
 Usage: python3 wrapped.py [--year 2026] [--month 11] [--out wrapped]
 Output is a self-contained folder (index.html + media/) - zip it or put it on any static host to share.
@@ -83,6 +83,27 @@ def lastfm(user, api_key, start, end):
                    "album": t["album"]["#text"], "secs": None}
         print(f"  last.fm: page {page}/{pages}", file=sys.stderr)
         page += 1
+
+
+def nd_scrobbles(base, user, pw, library, start, end):
+    """Plays Navidrome logged itself (its /api/scrobble Native API, July 2026 on). Each row is a song id, looked up in library."""
+    req = urllib.request.Request(f"{base.rstrip('/')}/auth/login", json.dumps({"username": user, "password": pw}).encode(),
+                                 {"Content-Type": "application/json", "User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        hdr = {"x-nd-authorization": f"Bearer {json.load(r)['token']}"}
+    by_id, off, n = library_index(library)["by_id"], 0, 5000
+    while True:
+        q = urllib.parse.urlencode({"from": start, "to": end, "_sort": "submission_time", "_order": "ASC", "_start": off, "_end": off + n})
+        rows = get(f"{base.rstrip('/')}/api/scrobble?{q}", hdr)
+        for r in rows:
+            s = by_id.get(r["mediaFileId"])  # ponytail: plays of songs since deleted are dropped, /api/song could resolve them
+            if s:
+                yield {"ts": r["submissionTime"], "artist": s.get("artist"), "title": s.get("title"),
+                       "album": s.get("album"), "secs": s.get("duration"), "mbid": None}
+        if len(rows) < n:
+            return
+        off += n
+        print(f"  navidrome: {datetime.fromtimestamp(rows[-1]['submissionTime']):%Y-%m-%d}", file=sys.stderr)
 
 
 def subsonic(base, user, pw):
@@ -492,15 +513,22 @@ def slug(year, month=None):
     return f"{year}-{month:02d}" if month else str(year)
 
 
-def history(env, start, end):
+def history(env, start, end, library=()):
     """Listens in [start, end] from every configured source, cross-scrobbles merged."""
     sources = []
+    if env("ND_URL") and library:
+        try:
+            sources.append(list(nd_scrobbles(env("ND_URL"), env("ND_USER"), env("ND_PASS"), library, start, end)))
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            print("navidrome: no play history API (needs a July 2026 or newer build), skipping it", file=sys.stderr)
     if env("LB_USER"):
         sources.append(list(listenbrainz(env("LB_USER"), env("LB_TOKEN"), start, end)))
     if env("LASTFM_USER") and env("LASTFM_KEY"):
         sources.append(list(lastfm(env("LASTFM_USER"), env("LASTFM_KEY"), max(1, start), end)))
     if not sources:
-        sys.exit("Set LB_USER and/or LASTFM_USER + LASTFM_KEY")
+        sys.exit("No listens source: set LB_USER and/or LASTFM_USER + LASTFM_KEY, or ND_URL with a Navidrome that has /api/scrobble")
     return [l for l in merge(*sources) if start <= l["ts"] <= end]
 
 
@@ -575,7 +603,7 @@ def backfill(env, site, mode, library, nd, seed=None):
     if seen and not missing(site, seen["first"], mode, empty=set(seen["empty"])):
         return print("backfill: every past recap is already built")
     now = datetime.now()
-    listens = history(env, 0, int(datetime(now.year, now.month, 1).timestamp()) - 1)
+    listens = history(env, 0, int(datetime(now.year, now.month, 1).timestamp()) - 1, library)
     if not listens:
         return print("backfill: no listens before this month")
     todo, empty = [], []
@@ -610,8 +638,8 @@ def main():
     if a.index:
         return build_index(a.index)
     env = os.environ.get
-    if not (env("LB_USER") or (env("LASTFM_USER") and env("LASTFM_KEY"))):
-        sys.exit("Set LB_USER and/or LASTFM_USER + LASTFM_KEY")
+    if not (env("LB_USER") or (env("LASTFM_USER") and env("LASTFM_KEY")) or env("ND_URL")):
+        sys.exit("Set LB_USER and/or LASTFM_USER + LASTFM_KEY, and/or ND_URL (Navidrome's own play history)")
     # Navidrome first: a bad ND_URL should fail in seconds, not after minutes of history paging
     if env("ND_URL") and not (env("ND_USER") and env("ND_PASS")):
         sys.exit("ND_URL is set but ND_USER or ND_PASS is missing")
@@ -627,16 +655,15 @@ def main():
         return backfill(env, a.backfill, env("REFRESH") or "both", library, nd, a.seed)
     start, end = period_range(a.year, a.month)
     period = slug(a.year, a.month)
-    # everything before the period, both sources merged so cross-scrobbles don't double the previous period's plays
+    # everything before the period, all sources merged so cross-scrobbles don't double the previous period's plays
     lb, fm = env("LB_USER"), env("LASTFM_USER") and env("LASTFM_KEY") and env("LASTFM_USER")
-    fetch = lambda: merge(*([listenbrainz(lb, env("LB_TOKEN"), 0, start)] if lb else []),
-                          *([lastfm(fm, env("LASTFM_KEY"), 1, start - 1)] if fm else []))
-    prior = past_cached(f"{'lb-' + lb + '-' if lb else ''}{'lastfm-' + fm + '-' if fm else ''}{period}", fetch, prev_start(a.year, a.month))
+    name = f"{'lb-' + lb + '-' if lb else ''}{'lastfm-' + fm + '-' if fm else ''}{'nd-' + env('ND_USER') + '-' if nd else ''}{period}"
+    prior = past_cached(name, lambda: history(env, 0, start - 1, library), prev_start(a.year, a.month))
     try:  # a rebuild (the 1st of the month finishing what the 25th released) keeps its design
         old = json.load(open(os.path.join(a.out, "meta.json"))).get("seed")
     except (OSError, ValueError):
         old = None
-    build(a.year, a.month, history(env, start, end), prior, library, nd, a.out, a.seed if a.seed is not None else old)
+    build(a.year, a.month, history(env, start, end, library), prior, library, nd, a.out, a.seed if a.seed is not None else old)
 
 
 if __name__ == "__main__":
