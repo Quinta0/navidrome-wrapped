@@ -132,6 +132,7 @@ hist = [{"ts": int(datetime(2025, 11, 3).timestamp()), "artist": "Old", "title":
 wrapped.history = lambda env, start, end, library=(): [dict(l) for l in hist if start <= l["ts"] <= end]
 wrapped.CACHE = tempfile.mkdtemp()
 site = tempfile.mkdtemp()
+real_picture, wrapped.artist_picture = wrapped.artist_picture, lambda *a: None  # no network in tests
 wrapped.backfill(lambda k: None, site, "monthly", [], None, seed=1)
 built = sorted(x for x in os.listdir(site) if os.path.isdir(f"{site}/{x}"))
 assert built == ["2025-11", "2025-12"], built  # months without listens get no recap
@@ -277,3 +278,36 @@ got = list(wrapped.nd_scrobbles(f"http://127.0.0.1:{srv.server_port}/", "u", "p"
 assert len(got) == 3500 and got[0] == {"ts": 101, "artist": "A", "title": "t", "album": "x", "secs": 180, "mbid": None}, got[:1]
 srv.shutdown()
 print("navidrome scrobbles ok")
+# songs not in the library get length and genre from ListenBrainz's metadata, cached
+wrapped.CACHE = tempfile.mkdtemp()
+urls = []
+wrapped.get = lambda url, *a, **k: urls.append(url) or {"r1": {"recording": {"length": 240000}, "tag": {"artist": [
+    {"tag": "uk", "count": 9}, {"tag": "indie rock", "count": 5, "genre_mbid": "g"}, {"tag": "rock", "count": 3, "genre_mbid": "g"}]}}}
+lib = [{"id": "s1", "artist": "A", "title": "t", "genre": "Indie Rock"}]
+ls = [{"artist": "B", "title": "u", "secs": None, "rmbid": "r1"}, {"artist": "B", "title": "v", "secs": None, "rmbid": "r2"},
+      {"artist": "A", "title": "t", "secs": None, "rmbid": "r3"}]  # in the library: left alone
+wrapped.describe(ls, lib)
+assert ls[0]["secs"] == 240 and ls[0]["genres"] == ["Indie Rock"], ls[0]  # library spelling
+assert ls[1]["secs"] is None and "genres" not in ls[1] and "genres" not in ls[2]
+assert len(urls) == 1 and "recording_mbids=r1,r2&" in urls[0], urls
+wrapped.describe([dict(l, secs=None) for l in ls], lib)
+assert len(urls) == 1, "misses are cached too"
+print("metadata ok")
+# a top artist with no library song gets their Wikidata picture
+calls = []
+def fake_get(url, headers=None, raw=False):
+    calls.append(url)
+    if "musicbrainz" in url:
+        return {"relations": [{"type": "wikidata", "url": {"resource": "https://www.wikidata.org/wiki/Q1"}}]}
+    if "wikidata" in url:
+        return {"entities": {"Q1": {"claims": {"P18": [{"mainsnak": {"datavalue": {"value": "A b.jpg"}}}]}}}}
+    return b"JPEG", "image/jpeg"
+wrapped.get, wrapped.time.sleep = fake_get, lambda s: None
+d = tempfile.mkdtemp()
+rel = wrapped.artist_picture("Band", "m1", d)
+assert rel.startswith("media/artist-") and open(f"{d}/{rel}", "rb").read() == b"JPEG"
+assert calls[-1].endswith("Special:FilePath/A%20b.jpg?width=600"), calls
+assert wrapped.artist_picture("Band", "m1", d) == rel and len(calls) == 3, "cached in the recap folder"
+wrapped.get = lambda url, *a, **k: {"relations": []}
+assert wrapped.artist_picture("Other", "m2", d) is None
+print("artist picture ok")

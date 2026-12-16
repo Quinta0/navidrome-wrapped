@@ -61,6 +61,7 @@ def listenbrainz(user, token, start, end):
             ids = (m.get("mbid_mapping") or {}).get("artist_mbids") or info.get("artist_mbids") or []
             yield {"ts": l["listened_at"], "artist": m.get("artist_name"), "title": m.get("track_name"),
                    "album": m.get("release_name"), "secs": ms / 1000 if ms else None,
+                   "rmbid": (m.get("mbid_mapping") or {}).get("recording_mbid") or info.get("recording_mbid"),
                    "mbid": ids[0] if len(ids) == 1 else None}  # collaborations have several: no single artist to rank against
         max_ts = listens[-1]["listened_at"]
         if max_ts < start:
@@ -80,7 +81,7 @@ def lastfm(user, api_key, start, end):
             if "date" not in t:  # now playing
                 continue
             yield {"ts": int(t["date"]["uts"]), "artist": t["artist"]["#text"], "title": t["name"],
-                   "album": t["album"]["#text"], "secs": None}
+                   "album": t["album"]["#text"], "secs": None, "rmbid": t.get("mbid") or None}
         print(f"  last.fm: page {page}/{pages}", file=sys.stderr)
         page += 1
 
@@ -281,10 +282,41 @@ def library_index(library):
     if _LIB[0] is not library:  # holding a reference keeps the identity check sound
         _LIB = (library, {"by_key": {key(s.get("artist"), s.get("title")): s for s in library},
                           "by_id": {s["id"]: s for s in library},
+                          "genres": {g.lower(): g for s in library for g in genres_of(s)},
                           "top": heapq.nlargest(5, library, key=lambda s: s.get("playCount", 0)),
                           "starred": sum(1 for s in library if s.get("starred")),
                           "never": sum(1 for s in library if not s.get("playCount"))})
     return _LIB[1]
+
+
+def describe(listens, library):
+    """Length and genre, from ListenBrainz's MusicBrainz metadata, for listens of songs not in the library: 100 recordings a
+    request, cached in cache/lb-meta.json for good (recordings don't change length). Genre: the artist's most voted genre tag,
+    spelled like the library's genre if it has it."""
+    idx = library_index(library)
+    todo = [l for l in listens if l.get("rmbid") and key(l["artist"], l["title"]) not in idx["by_key"]]
+    path = os.path.join(CACHE, "lb-meta.json")
+    meta = json.load(open(path)) if os.path.exists(path) else {}
+    need = sorted({l["rmbid"] for l in todo} - meta.keys())
+    for i in range(0, len(need), 100):
+        try:
+            got = get(f"{LB_API}/metadata/recording/?" + urllib.parse.urlencode({"recording_mbids": ",".join(need[i:i + 100]), "inc": "artist tag"}, safe=","))  # encoded commas get a 502
+        except Exception as ex:  # slides fall back to the default length and library genres
+            print(f"  metadata: skip: {ex!r}", file=sys.stderr)
+            break
+        for r in need[i:i + 100]:
+            m = got.get(r) or {}
+            tags = [t for t in (m.get("tag") or {}).get("artist") or [] if t.get("genre_mbid")]
+            meta[r] = [(m.get("recording") or {}).get("length"), max(tags, key=lambda t: t["count"])["tag"] if tags else None]
+        print(f"  metadata: {min(i + 100, len(need))}/{len(need)} recordings", file=sys.stderr)
+    if need:
+        os.makedirs(CACHE, exist_ok=True)
+        json.dump(meta, open(path, "w"))
+    for l in todo:
+        ms, g = meta.get(l["rmbid"], (None, None))
+        l["secs"] = l["secs"] or (ms and ms / 1000)
+        if g:
+            l["genres"] = [idx["genres"].get(g.lower()) or g.title()]
 
 
 def compute(listens, library, last=None, prev=None, start=None, end=None):
@@ -298,7 +330,7 @@ def compute(listens, library, last=None, prev=None, start=None, end=None):
         l["song"] = lib.get(key(l["artist"], l["title"]))
         l["when"] = datetime.fromtimestamp(l["ts"])
         secs += l["secs"] or (l["song"] or {}).get("duration") or DEFAULT_SECS
-        genres.update(genres_of(l["song"]))
+        genres.update(genres_of(l["song"]) or l.get("genres", ()))
     days = Counter(l["when"].date() for l in listens)
     artists = Counter(l["artist"] for l in listens if l["artist"])
     tracks = Counter((l["title"], l["artist"]) for l in listens if l["title"])
@@ -414,6 +446,32 @@ def mb_artist(name):
     time.sleep(1.1)
     hits = get(f"https://musicbrainz.org/ws/2/artist/?{q}").get("artists", [])
     return next((a["id"] for a in hits if a.get("score") == 100 and a["name"].lower() == name.strip().lower()), None)
+
+
+def artist_picture(name, mbid, out):
+    """media/artist-<hash>.jpg: the artist's Wikidata picture (MusicBrainz -> Wikidata P18 -> Wikimedia Commons, 600px), for a top
+    artist with no song in the library to take a cover from. None if any step has nothing."""
+    rel = f"media/artist-{hashlib.md5(key(name)[0].encode()).hexdigest()[:8]}.jpg"  # per artist: a rebuild may have a new top artist
+    path = os.path.join(out, rel)
+    if not os.path.exists(path):
+        try:
+            mbid = mbid or mb_artist(name)
+            time.sleep(1.1)  # MusicBrainz: 1 request/s
+            rels = mbid and get(f"https://musicbrainz.org/ws/2/artist/{mbid}?inc=url-rels&fmt=json").get("relations") or []
+            q = next((r["url"]["resource"].rsplit("/", 1)[1] for r in rels if r["type"] == "wikidata"), None)
+            p18 = q and get(f"https://www.wikidata.org/wiki/Special:EntityData/{q}.json")["entities"][q]["claims"].get("P18")
+            if not p18:
+                return None
+            data, ctype = get("https://commons.wikimedia.org/wiki/Special:FilePath/"
+                              + urllib.parse.quote(p18[0]["mainsnak"]["datavalue"]["value"]) + "?width=600", raw=True)
+        except Exception as ex:  # a picture isn't worth failing the build over
+            print(f"  artist picture: skip {name}: {ex!r}", file=sys.stderr)
+            return None
+        if not ctype.startswith("image"):
+            return None
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "wb").write(data)
+    return rel
 
 
 def fans(year, artists, listens, lb_user=None, now=None):
@@ -535,6 +593,7 @@ def history(env, start, end, library=()):
 def build(year, month, listens, prior, library, nd, out, seed=None):
     """Write one recap (index.html, media/, meta.json) to out. prior: past() of the listens before it."""
     start, end = period_range(year, month)
+    describe(listens, library)
     stats = compute(listens, library, prior["last"], prior["prev"], start, end)
     os.makedirs(out, exist_ok=True)
     wrapped_up = not month and time.time() < datetime(year, 12, 25).timestamp()  # a closed gift until 25 December: no stats page, no audio
@@ -550,6 +609,11 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
         if stats["soulmate"]:  # the top shared artist in your library, else your top song
             stats["songs"]["soulmate"] = next(filter(None, (song_by(a) for a, _ in stats["soulmate"]["common"])), stats["songs"]["track"])
     media = fetch_media(nd, stats["songs"], out) if nd and listens and not wrapped_up else {}
+    if listens and not wrapped_up and stats["artists"] and not (media.get("artist") or {}).get("cover"):
+        top = stats["artists"][0][0]
+        pic = artist_picture(top, next((l["mbid"] for l in listens if l["artist"] == top and l.get("mbid")), None), out)
+        if pic:  # the slide's backdrop, the card's art and the overview's cover
+            media["artist"] = {**media.get("artist", {}), "cover": pic, "cover_lg": pic}
     big = lambda k: (media.get(k) or {}).get("cover_lg") or (media.get(k) or {}).get("cover")
     cover = big("artist") or big("summary")
     if cover:  # inline so the canvas export isn't blocked as cross-origin on file://
