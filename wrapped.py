@@ -656,6 +656,9 @@ def history(env, start, end, library=()):
     return [l for l in merge(*sources) if start <= l["ts"] <= end]
 
 
+DESIGN = 1  # bump when the page design changes: backfill rebuilds every past recap made by an older one, keeping its seed
+
+
 def build(year, month, listens, prior, library, nd, out, seed=None):
     """Write one recap (index.html, media/, meta.json) to out. prior: past() of the listens before it."""
     start, end = period_range(year, month)
@@ -695,21 +698,21 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
             "cover": cover, "partial": end > time.time(), "sealed": wrapped_up, "seed": seed,
             # a month's badges for its overview card; the year's card rolls them up from these
             "badges": [[n, hue, ic, tier] for n, hue, ic, tier, _ in achievements(stats)] if month and listens else None,
-            "ranks": card_badges(stats) if not month and listens else None, "sig": 2,
+            "ranks": card_badges(stats) if not month and listens else None, "v": DESIGN,
             "fans": "pending" if stats.get("fans") == "pending" else None}  # the year's rank emblems for its card
     write_atomic(os.path.join(out, "meta.json"), json.dumps(meta))
     print(f"{len(listens)} listens -> {out}/index.html (design seed {seed}, set THEME_SEED to keep it)")
 
 
 def built_meta(site, y, m):
-    """meta.json of an up-to-date recap in site, else None (not built, or built before meta.json carried badges / a year its signature badge)."""
+    """meta.json of an up-to-date recap in site, else None (not built, or built by an older DESIGN)."""
     try:
         meta = read_json(os.path.join(site, slug(y, m), "meta.json"))
     except (OSError, ValueError):
         return None
     if meta.get("fans") == "pending":  # ListenBrainz hadn't rolled its year stats over yet: rebuild for the top listener slide
         return None
-    return meta if "badges" in meta and (m or meta.get("sig", 0) >= 2) and os.path.isfile(os.path.join(site, slug(y, m), "index.html")) else None
+    return meta if meta.get("v") == DESIGN and os.path.isfile(os.path.join(site, slug(y, m), "index.html")) else None
 
 
 def missing(site, first_ts, mode, now=None, empty=()):
