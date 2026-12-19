@@ -323,7 +323,7 @@ assert "pattern" in _grid_uri and len(_grid_uri) < 1000, len(_grid_uri)
 _rad_g = _Gen(0)
 _rad_g.chart_v = ["radial"]
 _rad_html = _rad_g.chart([10, 40, 80, 60, 20], ["60s", "70s", "80s", "90s", "00s"], 0)
-assert "class=rbase" in _rad_html and 'viewBox="-18 -18 236 236"' in _rad_html, _rad_html
+assert "class=rbase" in _rad_html and 'viewBox="-30 -30 260 260"' in _rad_html, _rad_html
 _rk_g = _Gen(0)
 for _lv in ("list", "podium", "tiles", "ticker"):
     _rk_g.list_v = [_lv]
