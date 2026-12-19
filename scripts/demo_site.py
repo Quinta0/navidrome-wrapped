@@ -63,8 +63,11 @@ def card(seed, s, k):
     for i in ("cpat", "creg", "cart", "cclip", "cring", "cfade"):
         svg = re.sub(rf"\b{i}\b", f"{i}{k}", svg)
     svg = re.sub(r"\bbg(\d+)\b", rf"bg\1-{k}", svg)  # emblem gradients
-    pat = next(c for c in g.css if c.startswith("@keyframes cpat")).split(".in .card")[0].replace("cpat", f"cpat{k}")
-    return svg, pat + f".c{k} .patmove{{animation:cpat{k} {8 + k % 5}s linear infinite}}", g
+    pat_rule = next(c for c in g.css if c.startswith("@keyframes cpat"))
+    pat_kf, pat_anim = pat_rule.split(".in .card .patmove")
+    pat_kf = pat_kf.replace("cpat", f"cpat{k}")
+    pat_anim = pat_anim.replace("cpat ", f"cpat{k} ")
+    return svg, pat_kf + f".c{k} .patmove" + pat_anim, g
 
 
 
@@ -162,11 +165,15 @@ addEventListener('resize',size);size();
 const io=new IntersectionObserver(es=>es.forEach(en=>{if(en.isIntersecting){io.unobserve(en.target);en.target.classList.add('in')}}),{threshold:.15});
 document.querySelectorAll('.reveal').forEach(x=>io.observe(x));
 document.querySelectorAll('pre .btn').forEach(b=>b.onclick=async()=>{await navigator.clipboard.writeText(b.parentNode.querySelector('code').textContent);b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)});
-// card text: the same fitting the app does (SVG text can't wrap or shrink by itself)
+// card text: the same batched fitting the app does (SVG text can't wrap or shrink by itself)
+function rounds(items,big,step){while((items=items.filter(big)).length)items.forEach(step)}
 document.fonts.ready.then(()=>{
-  document.querySelectorAll('textPath[data-unit]').forEach(tp=>{const u=tp.dataset.unit;tp.textContent=u;const w=tp.parentNode.getComputedTextLength();if(w)tp.textContent=u.repeat(Math.max(1,Math.floor(804/w)))});
-  document.querySelectorAll('text[data-fs]').forEach(t=>{const w=+t.dataset.fs;let f=+t.getAttribute('font-size');while(f>(+t.dataset.min||14)&&t.getComputedTextLength()>w){f*=.94;t.setAttribute('font-size',f.toFixed(1))}});
-  document.querySelectorAll('text[data-w]').forEach(t=>{const w=+t.dataset.w;let s=t.textContent;while(s&&t.getComputedTextLength()>w){s=s.slice(0,-1);t.textContent=s.trimEnd()+'…'}});size()});
+  const tps=[...document.querySelectorAll('textPath[data-unit]')];tps.forEach(tp=>tp.textContent=tp.dataset.unit);
+  tps.map(tp=>tp.parentNode.getComputedTextLength()).forEach((w,i)=>{if(w)tps[i].textContent=tps[i].dataset.unit.repeat(Math.max(1,Math.floor(804/w)))});
+  rounds([...document.querySelectorAll('text[data-fs]')].map(t=>({t,w:+t.dataset.fs,f:+t.getAttribute('font-size'),min:+t.dataset.min||14})),
+    x=>x.f>x.min&&x.t.getComputedTextLength()>x.w,x=>{x.f*=.94;x.t.setAttribute('font-size',x.f.toFixed(1))});
+  rounds([...document.querySelectorAll('text[data-w]')].map(t=>({t,w:+t.dataset.w,s:t.textContent})),
+    x=>x.s&&x.t.getComputedTextLength()>x.w,x=>{x.s=x.s.slice(0,-1);x.t.textContent=x.s.trimEnd()+'…'});size()});
 """
 
 
@@ -191,14 +198,14 @@ ND_PASS=..."""
 TOUR = [("intro", "Every minute, counted", "Minutes listened, plays, active days and how many full days of audio that adds up to. It opens on a spinning record that gets every slide ready, then starts your music when you tap."),
         ("artist", "Your top artists, songs and albums", "Ranked as a podium, tiles, a word cloud, a ticker or a list, depending on the design. Each slide plays a matching song from your own Navidrome library."),
         ("new", "Who you discovered", "Artists you'd never played before this period, checked against your entire listening history, with your biggest find up front."),
-        ("explore", "Badges to brag about", "Year recaps rank you with an emblem drawn for that design. Month recaps unlock achievements in bronze, x2 and x3."),
+        ("explore", "Badges to brag about", "Year recaps rank you with an emblem drawn for that design. Month recaps unlock 16 achievements in seven tiers, from bronze up to holographic."),
         ("hour", "When you listen", "Your peak hour, your busiest weekdays and your peak month, drawn as bars, dots, lines, heatmaps or radial charts."),
         ("streak", "Streaks and your library", "Your longest run of days with music, your biggest day, and stats from your Navidrome server: songs, starred, never played, all-time favourites."),
         ("summary", "A card made to share", "Everything on one summary card in one of six layouts. Save it as an image, exactly as it looks, or share the link to the whole recap.")]
 GEN = [(40, "fonts", "Bundled variable fonts. Each design picks two and a random point in their design space: weight, width, slant, even 3D tilt or bounce."),
        (13, "colour schemes", "Analogous, triad, duotone, rainbow and more. Every colour is checked against the text so it always stays readable."),
-       (14, "decorations", "Vinyl grooves, orbits, contour lines, a sway of sheet music, EQ bars, waveforms… composed fresh at the edges of every slide."),
-       (6, "card layouts", "Year band, banner, poster, vinyl, polaroid or big type, framed by one of 13 patterns, with stickers and dividers."),
+       (20, "decorations", "Vinyl grooves, orbits, contour lines, a sway of sheet music, EQ bars, waveforms… composed fresh at the edges of every slide."),
+       (6, "card layouts", "Year band, banner, poster, vinyl, polaroid or big type, framed by one of 16 patterns, with stickers and dividers."),
        (19, "ways to show data", "5 number styles, 4 headline styles, 5 rankings and 5 chart types, chosen per slide."),
        (64, "bits of seed", "Every design is a number. Like one? Set THEME_SEED and keep it.")]
 PHONE = [("Tap like stories", "Tap the right side to go forward and the left to go back, or swipe. Keyboard arrows work on desktop."),
@@ -244,7 +251,7 @@ def landing(s):
 <p class="sub reveal">Colours, fonts, motion, decorations and the layout of every slide grow from one random number. Here are eight. Open a card to watch its whole recap.</p>
 <div class=track>{cards}</div><div class=grid>{gen}</div></section>
 <section aria-labelledby=t3><h2 id=t3 class=reveal>Every month, every year, and all the ones before</h2>
-<p class="sub reveal">A recap of each month arrives on the 1st of the next one, and the full year on January 1. On first start it also builds every past month and year in your history, back to your very first listen.</p>
+<p class="sub reveal">Each month's recap arrives on its 25th (and gets topped up on the 1st), and the full year unwraps on December 25 (topped up on January 1). On first start it also builds every past month and year in your history, back to your very first listen.</p>
 <ul class=rows>{modes}</ul><p class=cta><a class="btn secondary" href="demo/{MONTH_SLUG}/">Watch a month: {MONTH_NAME}</a></p></section>
 <section aria-labelledby=t4><h2 id=t4 class=reveal>Built to be watched on a phone</h2><div class="grid two">{feats}</div></section>
 <section class=split aria-labelledby=t5><div><h2 id=t5 class=reveal>Your listening stays home</h2><p class="sub reveal">No account, no tracking, no cloud.</p></div><ul class=rows>{private}</ul></section>

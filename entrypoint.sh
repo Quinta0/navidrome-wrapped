@@ -42,7 +42,7 @@ print(int((nxt - n).total_seconds()))')"
     if [ "$(date +%d)" = 25 ]; then  # release this month's recap, and the year's on December 25
       [ "$mode" != yearly ] && build "$y" "$m"
       [ "$mode" != monthly ] && [ "$m" = 12 ] && build "$y"
-    else  # the 1st: finish the month (and year) that just ended
+    elif [ "$(date +%d)" = 01 ]; then  # the 1st: finish the month (and year) that just ended
       py=$y pm=$((m - 1)); [ "$pm" = 0 ] && py=$((y - 1)) pm=12
       [ "$mode" != yearly ] && build "$py" "$pm"
       if [ "$mode" != monthly ] && [ "$m" = 1 ]; then build "$py"; fans_retry "$py" & fi

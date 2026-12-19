@@ -311,3 +311,44 @@ assert wrapped.artist_picture("Band", "m1", d) == rel and len(calls) == 3, "cach
 wrapped.get = lambda url, *a, **k: {"relations": []}
 assert wrapped.artist_picture("Other", "m2", d) is None
 print("artist picture ok")
+# styling, contrast, payload & serve regressions
+from design import Gen as _Gen, contrast as _contrast
+for _seed in range(200):
+    _g = _Gen(_seed)
+    assert _contrast(_g.card["ink"], _g.card["accent"]) >= 4.5, f"seed {_seed} sticker contrast"
+    assert _contrast(_g.card["poster_fill"], _g.card["bg"]) >= 3.0, f"seed {_seed} poster year contrast"
+_gr = _Gen(0)
+_grid_uri = _gr.decor("grid", "#223344", "full")
+assert "pattern" in _grid_uri and len(_grid_uri) < 1000, len(_grid_uri)
+_rad_g = _Gen(0)
+_rad_g.chart_v = ["radial"]
+_rad_html = _rad_g.chart([10, 40, 80, 60, 20], ["60s", "70s", "80s", "90s", "00s"], 0)
+assert "class=rbase" in _rad_html and 'viewBox="-18 -18 236 236"' in _rad_html, _rad_html
+_rk_g = _Gen(0)
+for _lv in ("list", "podium", "tiles", "ticker"):
+    _rk_g.list_v = [_lv]
+    _rk_html = _rk_g.ranks([("Two", 20), ("Three", 15), ("Four", 10), ("Five", 5)], 0, start=2)
+    if _lv == "list":
+        assert "counter-reset:n 1" in _rk_html, _rk_html
+    elif _lv == "podium":
+        assert "<b>2</b>" in _rk_html and "start=5" in _rk_html, _rk_html
+    elif _lv == "tiles":
+        assert "<b>2</b>" in _rk_html and "<b>5</b>" in _rk_html, _rk_html
+    else:
+        assert "<b>2</b> Two" in _rk_html and "<small>20</small>" in _rk_html, _rk_html
+assert wrapped.sniff_image(b"\x89PNG\r\n\x1a\nrest") == (".png", "image/png")
+assert wrapped.sniff_image(b"RIFF\x00\x00\x00\x00WEBP") == (".webp", "image/webp")
+assert wrapped.sniff_image(b"\xff\xd8\xff") == (".jpg", "image/jpeg")
+# negative artist picture lookups are cached too
+_miss_calls = []
+wrapped.get = lambda url, *a, **k: _miss_calls.append(url) or {"relations": []}
+assert wrapped.artist_picture("NoPic", "m9", d) is None
+assert wrapped.artist_picture("NoPic", "m9", d) is None and len(_miss_calls) == 1, "negative picture lookup cached"
+# serve.py never marks 404 /media/ as immutable
+srv3 = Server(("127.0.0.1", 0), _ft.partial(Handler, directory=out))
+threading.Thread(target=srv3.serve_forever, daemon=True).start()
+c3 = _hc.HTTPConnection("127.0.0.1", srv3.server_port, timeout=5)
+c3.request("GET", "/media/missing.mp3"); r3 = c3.getresponse(); r3.read()
+assert r3.status == 404 and "immutable" not in r3.headers["Cache-Control"], r3.headers["Cache-Control"]
+srv3.shutdown()
+print("regressions ok")

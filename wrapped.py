@@ -40,6 +40,30 @@ def get(url, headers=None, raw=False):
             time.sleep(2 ** attempt)
 
 
+def write_atomic(path, data, mode="w"):
+    """Write via a sibling temp file and os.replace so crashes never leave a truncated JSON/HTML file."""
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, mode) as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def read_json(path, default=None):
+    with open(path) as f:
+        return json.load(f)
+
+
+def sniff_image(data):
+    """(ext, mime) from image magic bytes; falls back to jpeg."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    if data.startswith(b"GIF8"):
+        return ".gif", "image/gif"
+    return ".jpg", "image/jpeg"
+
+
 def key(artist, title=""):
     return (artist or "").strip().lower(), (title or "").strip().lower()
 
@@ -48,7 +72,7 @@ def key(artist, title=""):
 
 def listenbrainz(user, token, start, end):
     hdr = {"Authorization": f"Token {token}"} if token else {}
-    max_ts = end
+    max_ts, seen = end, set()
     while True:
         q = urllib.parse.urlencode({"max_ts": max_ts, "count": 1000})  # API forbids min_ts+max_ts together
         listens = get(f"https://api.listenbrainz.org/1/user/{urllib.parse.quote(user)}/listens?{q}", hdr)["payload"]["listens"]
@@ -56,6 +80,10 @@ def listenbrainz(user, token, start, end):
             return
         for l in listens:
             m = l["track_metadata"]
+            sig = (l["listened_at"], m.get("artist_name"), m.get("track_name"))
+            if sig in seen:
+                continue
+            seen.add(sig)
             info = m.get("additional_info") or {}
             ms = info.get("duration_ms") or (info.get("duration") or 0) * 1000
             ids = (m.get("mbid_mapping") or {}).get("artist_mbids") or info.get("artist_mbids") or []
@@ -63,7 +91,10 @@ def listenbrainz(user, token, start, end):
                    "album": m.get("release_name"), "secs": ms / 1000 if ms else None,
                    "rmbid": (m.get("mbid_mapping") or {}).get("recording_mbid") or info.get("recording_mbid"),
                    "mbid": ids[0] if len(ids) == 1 else None}  # collaborations have several: no single artist to rank against
-        max_ts = listens[-1]["listened_at"]
+        nxt = listens[-1]["listened_at"]
+        if nxt >= max_ts:  # guard against a full page all at the exact same timestamp
+            return
+        max_ts = nxt
         if max_ts < start:
             return
         print(f"  listenbrainz: {datetime.fromtimestamp(max_ts):%Y-%m-%d}", file=sys.stderr)
@@ -158,10 +189,10 @@ def past_cached(name, fetch, prev_start):
     """past() of fetch()'s listens, cached: the past doesn't change (delete cache/ after big imports)."""
     path = os.path.join(CACHE, f"past-{name}.json")
     if os.path.exists(path):
-        return json.load(open(path))
+        return read_json(path)
     p = past(fetch(), prev_start)
     os.makedirs(CACHE, exist_ok=True)
-    json.dump(p, open(path, "w"))
+    write_atomic(path, json.dumps(p))
     return p
 
 
@@ -190,7 +221,7 @@ def fetch_media(nd, songs, out, large=("artist", "summary")):
                 if not ctype.startswith(("audio", "image")):  # subsonic returns errors as JSON with 200
                     print(f"  skip {kind} for {m['title']}: {data[:120]!r}", file=sys.stderr)
                     continue
-                open(full, "wb").write(data)
+                write_atomic(full, data, "wb")
             m[kind] = path
         media[slide] = m
         print(f"  media: {slide} -> {m['title']}", file=sys.stderr)
@@ -260,8 +291,9 @@ def sequence(listens):
     if len(ses) >= 5:
         out["session"] = {"start": ses[0]["when"], "end": datetime.fromtimestamp(ses[-1]["ts"] + (ses[-1]["secs"] or DEFAULT_SECS)),
                           "plays": len(ses), "path": path, "ids": {id(l) for l in ses}}
-    if segues and segues.most_common(1)[0][1] >= 3:
-        out["segue"] = segues.most_common(1)[0]
+    top_segue = segues.most_common(1)[0] if segues else None
+    if top_segue and top_segue[1] >= 3:
+        out["segue"] = top_segue
     end, plays = listens[-1]["ts"], {}
     for l in listens:
         plays.setdefault(k(l), []).append(l)
@@ -296,7 +328,7 @@ def describe(listens, library):
     idx = library_index(library)
     todo = [l for l in listens if l.get("rmbid") and key(l["artist"], l["title"]) not in idx["by_key"]]
     path = os.path.join(CACHE, "lb-meta.json")
-    meta = json.load(open(path)) if os.path.exists(path) else {}
+    meta = read_json(path) if os.path.exists(path) else {}
     need = sorted({l["rmbid"] for l in todo} - meta.keys())
     for i in range(0, len(need), 100):
         try:
@@ -311,7 +343,7 @@ def describe(listens, library):
         print(f"  metadata: {min(i + 100, len(need))}/{len(need)} recordings", file=sys.stderr)
     if need:
         os.makedirs(CACHE, exist_ok=True)
-        json.dump(meta, open(path, "w"))
+        write_atomic(path, json.dumps(meta))
     for l in todo:
         ms, g = meta.get(l["rmbid"], (None, None))
         l["secs"] = l["secs"] or (ms and ms / 1000)
@@ -440,37 +472,72 @@ def bucket(share):
     return next((b for b in BUCKETS if share * 100 <= b), None)
 
 
+_MB_LAST = 0.0
+
+
+def _mb_wait():
+    """Respect MusicBrainz's 1 req/s rate limit without sleeping unconditionally before the first request."""
+    global _MB_LAST
+    gap = 1.1 - (time.monotonic() - _MB_LAST)
+    if _MB_LAST and gap > 0:
+        time.sleep(gap)
+    _MB_LAST = time.monotonic()
+
+
 def mb_artist(name):
-    """MusicBrainz id of an artist by exact name, for listens that came without one (Last.fm). 1 request/s, per MB's rules."""
+    """MusicBrainz id of an artist by exact name, cached (including misses). 1 request/s, per MB's rules."""
+    cache_path = os.path.join(CACHE, "mb-artists.json")
+    ckey = key(name)[0]
+    cache = read_json(cache_path) if os.path.exists(cache_path) else {}
+    if ckey in cache:
+        return cache[ckey]
     q = urllib.parse.urlencode({"query": f'artist:"{name}"', "fmt": "json", "limit": 3})
-    time.sleep(1.1)
+    _mb_wait()
     hits = get(f"https://musicbrainz.org/ws/2/artist/?{q}").get("artists", [])
-    return next((a["id"] for a in hits if a.get("score") == 100 and a["name"].lower() == name.strip().lower()), None)
+    hit = next((a["id"] for a in hits if a.get("score") == 100 and a["name"].lower() == ckey), None)
+    cache[ckey] = hit
+    os.makedirs(CACHE, exist_ok=True)
+    write_atomic(cache_path, json.dumps(cache))
+    return hit
 
 
 def artist_picture(name, mbid, out):
-    """media/artist-<hash>.jpg: the artist's Wikidata picture (MusicBrainz -> Wikidata P18 -> Wikimedia Commons, 600px), for a top
-    artist with no song in the library to take a cover from. None if any step has nothing."""
-    rel = f"media/artist-{hashlib.md5(key(name)[0].encode()).hexdigest()[:8]}.jpg"  # per artist: a rebuild may have a new top artist
-    path = os.path.join(out, rel)
-    if not os.path.exists(path):
-        try:
-            mbid = mbid or mb_artist(name)
-            time.sleep(1.1)  # MusicBrainz: 1 request/s
-            rels = mbid and get(f"https://musicbrainz.org/ws/2/artist/{mbid}?inc=url-rels&fmt=json").get("relations") or []
-            q = next((r["url"]["resource"].rsplit("/", 1)[1] for r in rels if r["type"] == "wikidata"), None)
-            p18 = q and get(f"https://www.wikidata.org/wiki/Special:EntityData/{q}.json")["entities"][q]["claims"].get("P18")
-            if not p18:
-                return None
-            data, ctype = get("https://commons.wikimedia.org/wiki/Special:FilePath/"
-                              + urllib.parse.quote(p18[0]["mainsnak"]["datavalue"]["value"]) + "?width=600", raw=True)
-        except Exception as ex:  # a picture isn't worth failing the build over
-            print(f"  artist picture: skip {name}: {ex!r}", file=sys.stderr)
+    """media/artist-<hash>.<ext>: the artist's Wikidata picture (MusicBrainz -> Wikidata P18 -> Wikimedia Commons, 600px),
+    for a top artist with no song in the library to take a cover from. Caches negative results too."""
+    h = hashlib.md5(key(name)[0].encode()).hexdigest()[:8]  # per artist: a rebuild may have a new top artist
+    mdir = os.path.join(out, "media")
+    if os.path.isdir(mdir):
+        for fn in os.listdir(mdir):
+            if fn.startswith(f"artist-{h}.") and not fn.endswith(".none"):
+                return f"media/{fn}"
+    miss_path = os.path.join(CACHE, f"artist-pic-miss-{h}")
+    if os.path.exists(miss_path):
+        return None
+    try:
+        mbid = mbid or mb_artist(name)
+        if not mbid:
+            os.makedirs(CACHE, exist_ok=True)
+            write_atomic(miss_path, "")
             return None
-        if not ctype.startswith("image"):
+        _mb_wait()
+        rels = get(f"https://musicbrainz.org/ws/2/artist/{mbid}?inc=url-rels&fmt=json").get("relations") or []
+        q = next((r["url"]["resource"].rsplit("/", 1)[1] for r in rels if r["type"] == "wikidata"), None)
+        p18 = q and get(f"https://www.wikidata.org/wiki/Special:EntityData/{q}.json")["entities"][q]["claims"].get("P18")
+        if not p18:
+            os.makedirs(CACHE, exist_ok=True)
+            write_atomic(miss_path, "")
             return None
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        open(path, "wb").write(data)
+        data, ctype = get("https://commons.wikimedia.org/wiki/Special:FilePath/"
+                          + urllib.parse.quote(p18[0]["mainsnak"]["datavalue"]["value"]) + "?width=600", raw=True)
+    except Exception as ex:  # a picture isn't worth failing the build over
+        print(f"  artist picture: skip {name}: {ex!r}", file=sys.stderr)
+        return None
+    if not ctype.startswith("image"):
+        return None
+    ext, _ = sniff_image(data)
+    rel = f"media/artist-{h}{ext}"
+    os.makedirs(mdir, exist_ok=True)
+    write_atomic(os.path.join(out, rel), data, "wb")
     return rel
 
 
@@ -548,11 +615,10 @@ def build_index(site):
     for x in os.listdir(site):
         if os.path.isfile(os.path.join(site, x, "index.html")):
             try:
-                recaps.append((x, json.load(open(os.path.join(site, x, "meta.json")))))
+                recaps.append((x, read_json(os.path.join(site, x, "meta.json"))))
             except (OSError, ValueError):  # recaps built before meta.json existed still get a plain card
                 recaps.append((x, {}))
-    with open(os.path.join(site, "index.html"), "w") as f:
-        f.write(index_page(recaps))
+    write_atomic(os.path.join(site, "index.html"), index_page(recaps))
 
 
 def period_range(year, month=None):
@@ -617,26 +683,28 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
     big = lambda k: (media.get(k) or {}).get("cover_lg") or (media.get(k) or {}).get("cover")
     cover = big("artist") or big("summary")
     if cover:  # inline so the canvas export isn't blocked as cross-origin on file://
-        media["card_art"] = "data:image/jpeg;base64," + base64.b64encode(open(os.path.join(out, cover), "rb").read()).decode()
+        with open(os.path.join(out, cover), "rb") as f:
+            raw = f.read()
+        _, mime = sniff_image(raw)
+        media["card_art"] = f"data:{mime};base64," + base64.b64encode(raw).decode()
     seed = int(seed) if seed is not None else secrets.randbits(64)
-    with open(os.path.join(out, "index.html"), "w") as f:
-        f.write(tease_page(year) if wrapped_up else render(stats, year, media, seed, month))
+    write_atomic(os.path.join(out, "index.html"), tease_page(year) if wrapped_up else render(stats, year, media, seed, month))
     a_col, b_col = (g := Gen(seed)).palette[0]
     top = lambda k: stats[k][0][0] if stats[k] else None
-    json.dump({"minutes": stats["minutes"], "plays": stats["plays"], "artist": top("artists"), "a": a_col, "b": b_col, "fg": g.fg,
-               "cover": cover, "partial": end > time.time(), "sealed": wrapped_up, "seed": seed,
-               # a month's badges for its overview card; the year's card rolls them up from these
-               "badges": [[n, hue, ic, tier] for n, hue, ic, tier, _ in achievements(stats)] if month and listens else None,
-               "ranks": card_badges(stats) if not month and listens else None, "sig": 2,
-               "fans": "pending" if stats.get("fans") == "pending" else None},  # the year's rank emblems for its card
-              open(os.path.join(out, "meta.json"), "w"))
+    meta = {"minutes": stats["minutes"], "plays": stats["plays"], "artist": top("artists"), "a": a_col, "b": b_col, "fg": g.fg,
+            "cover": cover, "partial": end > time.time(), "sealed": wrapped_up, "seed": seed,
+            # a month's badges for its overview card; the year's card rolls them up from these
+            "badges": [[n, hue, ic, tier] for n, hue, ic, tier, _ in achievements(stats)] if month and listens else None,
+            "ranks": card_badges(stats) if not month and listens else None, "sig": 2,
+            "fans": "pending" if stats.get("fans") == "pending" else None}  # the year's rank emblems for its card
+    write_atomic(os.path.join(out, "meta.json"), json.dumps(meta))
     print(f"{len(listens)} listens -> {out}/index.html (design seed {seed}, set THEME_SEED to keep it)")
 
 
 def built_meta(site, y, m):
     """meta.json of an up-to-date recap in site, else None (not built, or built before meta.json carried badges / a year its signature badge)."""
     try:
-        meta = json.load(open(os.path.join(site, slug(y, m), "meta.json")))
+        meta = read_json(os.path.join(site, slug(y, m), "meta.json"))
     except (OSError, ValueError):
         return None
     if meta.get("fans") == "pending":  # ListenBrainz hadn't rolled its year stats over yet: rebuild for the top listener slide
@@ -663,7 +731,7 @@ def backfill(env, site, mode, library, nd, seed=None):
     """Recaps for every finished month/year before now, from one pass over the whole history."""
     # first listen + months/years without listens; the past doesn't change (delete cache/ after big imports)
     path = os.path.join(CACHE, "backfill.json")
-    seen = json.load(open(path)) if os.path.exists(path) else None
+    seen = read_json(path) if os.path.exists(path) else None
     if seen and not missing(site, seen["first"], mode, empty=set(seen["empty"])):
         return print("backfill: every past recap is already built")
     now = datetime.now()
@@ -678,11 +746,11 @@ def backfill(env, site, mode, library, nd, seed=None):
         (todo if inside else empty).append((y, m, start, inside))
     priors = pasts(listens, [(start, prev_start(y, m)) for y, m, start, _ in todo])
     os.makedirs(CACHE, exist_ok=True)
-    json.dump({"first": listens[0]["ts"], "empty": [slug(y, m) for y, m, *_ in empty]}, open(path, "w"))
+    write_atomic(path, json.dumps({"first": listens[0]["ts"], "empty": [slug(y, m) for y, m, *_ in empty]}))
     print(f"backfill: building {len(todo)} past recaps" + (f", skipping {len(empty)} without listens" if empty else ""))
     for y, m, start, inside in todo:
         try:  # an outdated recap keeps its design when rebuilt
-            old = json.load(open(os.path.join(site, slug(y, m), "meta.json"))).get("seed")
+            old = read_json(os.path.join(site, slug(y, m), "meta.json")).get("seed")
         except (OSError, ValueError):
             old = None
         prior = priors[start, prev_start(y, m)]
@@ -724,7 +792,7 @@ def main():
     name = f"{'lb-' + lb + '-' if lb else ''}{'lastfm-' + fm + '-' if fm else ''}{'nd-' + env('ND_USER') + '-' if nd else ''}{period}"
     prior = past_cached(name, lambda: history(env, 0, start - 1, library), prev_start(a.year, a.month))
     try:  # a rebuild (the 1st of the month finishing what the 25th released) keeps its design
-        old = json.load(open(os.path.join(a.out, "meta.json"))).get("seed")
+        old = read_json(os.path.join(a.out, "meta.json")).get("seed")
     except (OSError, ValueError):
         old = None
     build(a.year, a.month, history(env, start, end, library), prior, library, nd, a.out, a.seed if a.seed is not None else old)

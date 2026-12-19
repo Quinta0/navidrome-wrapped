@@ -15,8 +15,8 @@ Your own year-in-music recap, built from your **ListenBrainz** and/or **Last.fm*
 - **Badges to brag about**: year recaps rank your listening time and how far you roamed, from Casual Listener to Never Takes Them Off and Homebody to Interdimensional Traveller, as an emblem whose shape, ribbon and laurels come from the design seed and whose metal comes from the rank (eight ranks: bronze, silver, gold, platinum, sapphire, ruby, diamond, holographic, with sparkles from sapphire up). Month recaps unlock 16 GitHub-style achievements (Night Owl, On Fire, Deep Diver, Kindred Spirit, Time Traveller and more) in seven tiers, bronze up to a shimmering holographic
 - Before 25 December the year is a wrapped gift: poke it (or shake your phone), watch the hidden number flicker, and count down to the second
 - **Generated design, unique every time**: each run builds its own design from a random seed: a colour palette (always WCAG AA readable), typography from 40 bundled variable fonts, each set to a random point in its design space (weight, width, slant and custom axes such as 3D tilt, morph, bounce or optical softness) and with those axes animated, plus outline/extrude/echo/glow effects, generated entrance animations and easing curves, generated SVG decorations, and for every slide which component variant shows the data (odometer, ring, echo or ticker numbers; letter-by-letter, highlighter or marquee headlines; podium, tiles, cloud or ticker rankings; bar, dot, line, radial or heat charts) and how it's laid out
-- **Generated summary card**: six layouts (year band, banner, poster, vinyl, polaroid, big type), thirteen frame patterns, stickers and dividers. "Save image" renders that exact card to a PNG, so what you see is what you share
-- One Python file with no dependencies. The output is a static folder that works on its own (songs and covers are downloaded, so the page contains **no credentials** and you can share it safely)
+- **Generated summary card**: six layouts (year band, banner, poster, vinyl, polaroid, big type), sixteen frame patterns, stickers and dividers. "Save image" renders that exact card to a PNG, so what you see is what you share
+- Standard library only (no pip dependencies). The output is a static folder that works on its own (songs and covers are downloaded, so the page contains **no credentials** and you can share it safely)
 
 ## Self-host with Docker
 
@@ -92,7 +92,7 @@ On either system, `ND_URL` only needs to be reachable from the container. Songs 
 | `REFRESH` | `both` (default), `monthly` or `yearly`. Monthly recaps cover one month, are released on its 25th and rebuilt with the rest of the month on the 1st; the yearly recap covers Jan 1 to Dec 31, unwraps on December 25 and is rebuilt on Jan 1. Rebuilds keep the same design. On startup, the month and year in progress are built too, then every past month/year that has listens but no recap yet |
 | `THEME_SEED` | Keeps a look you like. Every run prints its seed (it's also in the page's `<meta name=generator>`); set this to reuse that design |
 
-You need at least one of ListenBrainz or Last.fm. If you scrobble to both, duplicate plays are removed. Navidrome is optional, but it provides song lengths, genres, library stats, the audio and the covers.
+You need at least one of ListenBrainz, Last.fm, or a Navidrome server with play history (`/api/scrobble`). If you scrobble to more than one, duplicate plays are removed. Navidrome also provides song lengths, genres, library stats, the audio and the covers.
 
 ## Sharing your recap
 

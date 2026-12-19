@@ -66,10 +66,11 @@ BACKGROUNDS = [  # per-section background from its own --a/--b (--c: a quiet mix
     ("conic-gradient(from {ang}deg at 0 100%,var(--a),var(--b) 25%,var(--a) 50%,var(--b) 75%,var(--a))", "180% 180%"),
 ]
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
-try:  # bundled OFL variable fonts (scripts/fetch_fonts.py); without them we fall back to system stacks
-    MANIFEST = json.load(open(os.path.join(FONT_DIR, "manifest.json")))
-except FileNotFoundError:
-    MANIFEST = {}
+with open(os.path.join(FONT_DIR, "manifest.json")) as _mf:
+    try:  # bundled OFL variable fonts (scripts/fetch_fonts.py); without them we fall back to system stacks
+        MANIFEST = json.load(_mf)
+    except ValueError:
+        MANIFEST = {}
 FALLBACK = {"Serif": "transitional", "Sans Serif": "grotesk", "Display": "grotesk", "Monospace": "mono", "Handwriting": "hand"}
 PARAMETRIC = {"XOPQ", "YOPQ", "YTAS", "YTDE", "YTFI", "YTLC", "YTUC", "GRAD", "XTRA"}  # Roboto Flex internals: stay near default
 BINARY = {"WONK", "CRSV"}
@@ -77,7 +78,7 @@ TEXTURED = {"Doto", "Sixtyfour", "Bitcount Grid Double", "Handjet", "Monoton", "
 LIMIT = {"BLED": (0, 20), "SCAN": (-15, 30), "XROT": (-25, 25), "YROT": (-25, 25)}  # beyond these glyphs stop reading as text
 CARD_PATTERNS = ["checker", "stripes", "dots", "grid", "waves", "zigzag", "plus", "rings", "triangles", "diamonds", "crosses", "bricks", "scales", "chevron", "arches", "hatch"]
 REPO = "https://github.com/Quinta0/navidrome-wrapped"
-CURVE_N = 512  # samples per closed decoration curve; each path closes with Z, so no repeated end point
+CURVE_N = 200  # samples per closed decoration curve; each path closes with Z, so no repeated end point
 GLYPHS = "♪♫✦✺❋◐✱✳❂☀✶◎⬡♬✿❖✸☾◆"
 
 
@@ -104,7 +105,8 @@ def in_range(c, rng):
 @functools.lru_cache(maxsize=None)
 def font_data(file):
     """A bundled font file as base64, read once per process: backfill renders many pages with the same fonts."""
-    return base64.b64encode(open(os.path.join(FONT_DIR, file), "rb").read()).decode()
+    with open(os.path.join(FONT_DIR, file), "rb") as f:
+        return base64.b64encode(f.read()).decode()
 
 
 def font_face(name, text=""):
@@ -332,9 +334,11 @@ class Gen:
         r = self.r
         ink, bg = r.choice([("#111111", "#f1f0eb"), ("#f1f0eb", "#141414"),
                             ("#111111", hexc(self.h0, .93, .4)), ("#ffffff", hexc(self.h0, .12, .45))])
-        accent = readable(r.random(), .55, r.uniform(.65, .95), ink, 3)
+        accent_h, accent_s = r.random(), r.uniform(.65, .95)
+        accent = readable(accent_h, .55, accent_s, ink, 4.5)  # 4.5:1 keeps small sticker text AA-readable
+        poster_fill = accent if contrast(accent, bg) >= 3.0 else readable(accent_h, .55, accent_s, bg, 3.0)
         p1, p2 = r.choice([(ink, bg), (ink, accent), (bg, ink), (accent, bg)])
-        self.card = {"bg": bg, "ink": ink, "accent": accent, "p1": p1, "p2": p2,
+        self.card = {"bg": bg, "ink": ink, "accent": accent, "poster_fill": poster_fill, "p1": p1, "p2": p2,
                      "layout": r.choice(["band", "banner", "poster", "vinyl", "polaroid", "type"]), "pattern": r.choice(CARD_PATTERNS),
                      "tile": r.choice([12, 16, 20, 24]), "radius": r.choice([0, 8, 16, 24, 32]), "outline": r.random() < .5,
                      "sticker": r.random() < .55, "divider": r.choice(["none", "line", "dots"]), "glyph": r.choice(GLYPHS),
@@ -436,7 +440,7 @@ class Gen:
         elif L == "poster":
             top = (self._art(d, 0, 0, W, 330)
                    + f'<linearGradient id=cfade x1=0 y1=0 x2=0 y2=1><stop offset=".55" stop-color="{c["bg"]}" stop-opacity="0"/><stop offset="1" stop-color="{c["bg"]}"/></linearGradient>'
-                   + f'<rect width="{W}" height="330" fill="url(#cfade)"/>' + self._year(20, 290, 112, anchor="start", fill=c["accent"], fit=360)
+                   + f'<rect width="{W}" height="330" fill="url(#cfade)"/>' + self._year(20, 290, 112, anchor="start", fill=c["poster_fill"], fit=360)
                    + self._patfill(0, 330, W, 18, period))
             spots, info_y = [(340, 60)], 384
         elif L == "polaroid":  # a tilted instant photo on the pattern, the period written in its margin
@@ -503,13 +507,15 @@ class Gen:
     def root_css(self):
         r = self.r
         bg, size = r.choice(BACKGROUNDS)
+        cols = r.choice([2, 3])
+        orphan = ".tiles .tile:nth-child(9):last-child{display:none}" if cols == 2 else ""
         return (f":root{{--fg:{self.fg};--inv:{self.inv};--body:{self.body_ff};--head:{self.head_ff};--small:{self.small_ff};"
                 f"--lm:{self.letter_kf};--lstg:{r.randint(20, 70)}ms;"
                 f"--rad:{r.choice([0, 4, 10, 20])}px;--dotr:{r.choice(['50%', '2px', '0'])};--cap:{r.choice(['round', 'butt'])};"
-                f"--cols:{r.choice([2, 3])};--tr:{r.randint(-8, 8)}deg;--tks:{r.randint(15, 40)}s;"
+                f"--cols:{cols};--tr:{r.randint(-8, 8)}deg;--tks:{r.randint(15, 40)}s;"
                 f"--tkd:{r.choice(['normal', 'reverse'])};--ex:{r.randint(-6, 6) / 100}em;--ey:{r.randint(-6, 6) / 100}em;"
                 f"--np-r:{r.choice(['50%', '50%', '10px'])};--np-anim:{r.choice(['spin', 'bob'])};"
-                f"--hw:{self.hw}}}"
+                f"--hw:{self.hw}}}{orphan}"
                 f"section::before{{background:{bg.format(ang=r.randrange(0, 360, 15))};background-size:{size};"
                 f"animation:{r.choice(['drift', 'drift', 'none'])} {r.randint(8, 25)}s ease-in-out infinite alternate}}"
                 f".echo{{animation:{self.ambient(.3)}}}")
@@ -540,7 +546,8 @@ class Gen:
             copies = "".join(f'<span class="disp big echo" aria-hidden=true style="--k:{k}">{s}</span>' for k in (3, 2, 1))
             inner = f"<div class=echowrap>{copies}{count}</div>"
         elif v == "ticker":
-            band = f"{s} {self.r.choice('·✦/—●')} " * 8
+            reps = max(8, math.ceil(48 / max(1, len(s) + 3)))
+            band = f"{s} {self.r.choice('·✦/—●')} " * reps
             inner = f'<div class=tkwrap><div class="tk disp" aria-hidden=true><span>{band}</span><span>{band}</span></div>{count}</div>'
         else:
             inner = count
@@ -563,35 +570,37 @@ class Gen:
             origin = self.r.choice(["0 100%", "100% 100%"])
             return self.anim(f'<h1 class="disp big"{k}><span class=mark style="background-position:{origin}">{e(text)}</span></h1>', t)
         if v == "marquee":
-            band = f"{e(text)} {self.r.choice('·✦/—●')} " * 6
+            reps = max(6, math.ceil(64 / max(1, len(text) + 3)))
+            band = f"{e(text)} {self.r.choice('·✦/—●')} " * reps
             return self.anim(f'<div class=tkwrap><div class="tk disp" aria-hidden=true><span>{band}</span><span>{band}</span></div>'
                              f'<h1 class="disp big"{k}>{e(text)}</h1></div>', t)
         return self.anim(f'<h1 class="disp big"{k}>{e(text)}</h1>', t)
 
-    def ranks(self, items, t):
-        """items: [(label_html, count)]"""
+    def ranks(self, items, t, start=1):
+        """items: [(label_html, count)]; start: rank number of items[0] (2 for runner-up lists)."""
         if not items:
             return ""
         v, mx = self.r.choice(self.list_v), max(c for _, c in items) or 1
         st = lambda i: t + self.stg + i * self.r.uniform(.04, .1)
+        cr = f' style="counter-reset:n {start - 1}"' if start != 1 else ""
         if v == "podium" and len(items) >= 3:
             cols = ""
             for rank in (1, 0, 2):
                 lab, c = items[rank]
-                cols += self.anim(f'<span>{lab}</span><i style="height:{(100, 74, 56)[rank]}%">{rank + 1}<small>{c}</small></i>',
+                cols += self.anim(f'<span>{lab}</span><i style="height:{(100, 74, 56)[rank]}%"><b>{rank + start}</b><small>{c:,}</small></i>',
                                   st(rank), cls="pod")
-            rest = "".join(self.anim(f"<span>{lab}</span><b>{c}</b>", st(i + 3), tag="li") for i, (lab, c) in enumerate(items[3:]))
-            return f'<div class=podium>{cols}</div><ol class=rl start=4 style="counter-reset:n 3">{rest}</ol>'
+            rest = "".join(self.anim(f"<span>{lab}</span><b>{c:,}</b>", st(i + 3), tag="li") for i, (lab, c) in enumerate(items[3:]))
+            return f'<div class=podium>{cols}</div><ol class=rl start={start + 3} style="counter-reset:n {start + 2}">{rest}</ol>'
         if v == "tiles":
-            return "<div class=tiles>" + "".join(self.anim(f"<b>{i + 1}</b><span>{lab}</span><small>{c} plays</small>", st(i), cls="tile")
+            return "<div class=tiles>" + "".join(self.anim(f"<b>{i + start}</b><span>{lab}</span><small>{c:,} plays</small>", st(i), cls="tile")
                                                   for i, (lab, c) in enumerate(items[:9])) + "</div>"
         if v == "cloud":
             return "<p class=cloud>" + "".join(self.anim(lab, st(i), tag="span", style=f"font-size:{14 + 14 * c / mx:.0f}px")
                                                 for i, (lab, c) in enumerate(items)) + "</p>"
         if v == "ticker" and len(items) >= 3:
-            row = "".join(f"<span><b>{i + 1}</b> {lab}</span>" for i, (lab, _) in enumerate(items))
+            row = "".join(f"<span><b>{i + start}</b> {lab} <small>{c:,}</small></span>" for i, (lab, c) in enumerate(items))
             return self.anim(f'<div class=tl><div>{row}</div><div aria-hidden=true>{row}</div></div>', st(0))
-        return "<ol class=rl>" + "".join(self.anim(f"<span>{lab}</span><b>{c}</b>", st(i), tag="li") for i, (lab, c) in enumerate(items)) + "</ol>"
+        return f"<ol class=rl{cr}>" + "".join(self.anim(f"<span>{lab}</span><b>{c:,}</b>", st(i), tag="li") for i, (lab, c) in enumerate(items)) + "</ol>"
 
     def guess(self, options, answer, t):
         """Tap-to-guess: one button per option, the right one lights up and the deck moves on."""
@@ -604,7 +613,7 @@ class Gen:
                f'style="transform:rotate({self.badge["tilt"]}deg)">{self.emblem_body(i, title, ic)}</svg>')
         return self.anim(f'<span class=emb>{svg}<small>{caption}</small></span>', t)
 
-    def emblem_body(self, i, title, ic):
+    def emblem_body(self, i, title, ic, font=None):
         """The badge drawing in a 100x100 box: shape, ribbon, laurels and pips from this design's badge style, metal from the rank."""
         st, gid = self.badge, self.uid("bg")
         stops = METALS[i]
@@ -645,7 +654,7 @@ class Gen:
         rib = {"notch": "M2,80 H98 L93,88.5 L98,97 H2 L7,88.5Z", "flat": "M6,80 H94 Q97,80 97,83 V94 Q97,97 94,97 H6 Q3,97 3,94 V83 Q3,80 6,80Z",
                "swallow": "M0,82 L10,80 H90 L100,82 L95,89 L100,96 L90,98 H10 L0,96 L5,89Z"}[st["ribbon"]]
         body += (f'<path d="{rib}" fill="{ink}"/><text x="50" y="89.2" text-anchor="middle" dominant-baseline="middle" font-size="{min(9, 80 / (.68 * max(1, len(title)))):.1f}" '
-                 f'data-fs="80" data-min="5" fill="{stops[0]}" font-family="{e(self.head_ff)}" font-weight="700" letter-spacing=".4">{e(title.upper())}</text>')
+                 f'data-fs="80" data-min="5" fill="{stops[0]}" font-family="{e(font or self.head_ff)}" font-weight="700" letter-spacing=".4">{e(title.upper())}</text>')
         return body
 
     def signature_body(self, st):
@@ -741,16 +750,21 @@ class Gen:
             inner = (f'<svg class=lc viewBox="0 0 100 100" preserveAspectRatio=none aria-hidden=true><path class=area d="{d} L100,100 L0,100Z"/>'
                      f'<path class=draw d="{d}" pathLength=100 /></svg><div class=labels>{"".join(f"<span>{e(l)}</span>" for l in labels)}</div>')
         elif v == "radial":
-            r0, lines = 38, ""
+            wide = max((len(str(l)) for l in labels if l), default=1) >= 3
+            r0 = 46 if wide else 38
+            rmax = 46 if wide else 50
+            rl = r0 + rmax + 17 if wide else r0 - 10  # put multi-char labels (60s..20s) cleanly outside the spokes
             sw = min(7, max(2, 2 * math.pi * r0 / n * .55))
+            lines = f'<circle class=rbase cx="100" cy="100" r="{r0}"/>' if wide else ""
             for i, x in enumerate(values):
                 a = 2 * math.pi * i / n - math.pi / 2
-                r1 = r0 + 3 + x / mx * 55
+                r1 = r0 + 3 + x / mx * rmax
                 lines += (f'<line class=draw pathLength=100 x1="{100 + r0 * math.cos(a):.1f}" y1="{100 + r0 * math.sin(a):.1f}" '
                           f'x2="{100 + r1 * math.cos(a):.1f}" y2="{100 + r1 * math.sin(a):.1f}" stroke-width="{sw:.1f}" style="--o:{o[i]}"/>')
                 if labels[i]:
-                    lines += f'<text x="{100 + (r0 - 9) * math.cos(a):.1f}" y="{100 + (r0 - 9) * math.sin(a):.1f}">{e(labels[i])}</text>'
-            inner = f'<svg class=radial viewBox="0 0 200 200" aria-hidden=true>{lines}</svg>'
+                    lines += f'<text x="{100 + rl * math.cos(a):.1f}" y="{100 + rl * math.sin(a):.1f}">{e(labels[i])}</text>'
+            vb = "-18 -18 236 236" if wide else "-6 -6 212 212"
+            inner = f'<svg class=radial viewBox="{vb}" aria-hidden=true>{lines}</svg>'
         elif v == "dots":
             inner = f"<div class=dots{ws}>" + "".join(
                 f'<div class=dcol><span>{e(l)}</span>' + "".join(f'<i style="--o:{o[i] + j * .5}"></i>' for j in range(round(x / mx * 8)))
@@ -759,7 +773,7 @@ class Gen:
             inner = f"<div class=heat{ws}>" + "".join(f'<div><i style="opacity:{.12 + .88 * x / mx:.2f};--o:{o[i]}"></i><span>{e(l)}</span></div>'
                                                  for i, (x, l) in enumerate(zip(values, labels))) + "</div>"
         else:
-            inner = f"<div class=bars{ws}>" + "".join(f'<div class=bar title="{e(l)}: {x}"><i style="height:{x / mx * 100:.0f}%;--o:{o[i]}"></i><span>{e(l)}</span></div>'
+            inner = f"<div class=bars{ws}>" + "".join(f'<div class=bar title="{e(l)}: {x}"><i style="height:{x / mx * 100:.0f}%;min-height:{2 if x else 0}px;--o:{o[i]}"></i><span>{e(l)}</span></div>'
                                                  for i, (x, l) in enumerate(zip(values, labels))) + "</div>"
         return self.anim(f'<div role=img aria-label="{e(", ".join(f"{l}: {x}" for x, l in zip(values, labels) if l))}">{inner}</div>', t)
 
@@ -906,8 +920,9 @@ class Gen:
         else:  # full-bleed textures, faded out where the text sits
             if k == "grid":
                 gap = r.choice([5, 6, 8])
-                body = f'<g fill="var(--fg)" opacity=".22">' + "".join(
-                    f'<circle cx="{x}" cy="{y}" r=".32"/>' for y in range(gap // 2, 101, gap) for x in range(gap // 2, 101, gap)) + "</g>"
+                body = (f'<defs><pattern id="gp" width="{gap}" height="{gap}" patternUnits="userSpaceOnUse">'
+                        f'<circle cx="{gap / 2:g}" cy="{gap / 2:g}" r=".34" fill="var(--fg)" opacity=".22"/></pattern></defs>'
+                        f'<rect width="100" height="100" fill="url(#gp)"/>')
             elif k == "confetti":  # small shapes tossed around, every one at its own angle
                 for _ in range(r.randint(50, 80)):
                     x, y, a, z = r.uniform(0, 100), r.uniform(0, 100), r.randint(0, 180), r.uniform(.8, 1.6)
@@ -937,7 +952,7 @@ class Gen:
 CSS = """
 html{-webkit-tap-highlight-color:transparent;scroll-snap-type:y mandatory;scroll-behavior:smooth}body{margin:0;font:18px/1.4 var(--body);color:var(--fg);background:#000}
 section{position:relative;overflow:hidden;min-height:100vh;min-height:100dvh;scroll-snap-align:start;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-items:var(--va);
-  padding:calc(64px + env(safe-area-inset-top)) calc(40px + env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));box-sizing:border-box}
+  padding:calc(64px + env(safe-area-inset-top)) calc(40px + env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) calc(40px + env(safe-area-inset-left));box-sizing:border-box}
 section{background:var(--a);--c:color-mix(in srgb,var(--b) 30%,var(--a))}section::before{content:"";position:absolute;inset:-15%}
 @keyframes drift{from{transform:translate(-5%,-5%)}to{transform:translate(5%,5%)}}
 .bg{position:absolute;left:-10%;top:-10%;width:30%;height:30%;transform:scale(4);transform-origin:0 0;object-fit:cover;filter:blur(10px) saturate(1.4);opacity:0;mix-blend-mode:soft-light;transition:opacity 1.5s}
@@ -949,12 +964,12 @@ section:not(.in),section:not(.in) *,section:not(.in)::before{animation-play-stat
 .decor.top,.decor.bottom{left:-5%;width:110%;height:min(36vmin,280px)}.decor.top{top:-12px}.decor.bottom{bottom:-12px}
 section>div{position:relative;max-width:640px;width:100%;text-align:var(--al)}
 .a{opacity:0}.in .a{animation:var(--m) var(--d) var(--e) var(--t) both}
-h1,.big{font-size:max(24px,calc(clamp(40px,10vw,88px) * var(--hk,1)));margin:.1em 0}.fit *{animation:none!important}
+h1,.big{font-size:max(24px,calc(clamp(40px,10vw,88px) * var(--hk,1)));margin:.1em 0;transform-origin:var(--al) 50%}.fit *{animation:none!important}
 small{opacity:.85}.lbl{display:block;opacity:.9}.lbl b{font-weight:inherit;opacity:.7}
 .ln{display:inline-block;width:2em;height:2px;background:currentColor;vertical-align:middle;margin-right:.6em}
 .sub{opacity:.85}em{opacity:.75;font-style:normal;margin-left:.4em}p{margin:.5em 0}
 /* number variants */
-.odo{display:inline-block;height:1em;line-height:1;overflow:hidden;vertical-align:top;font-variant-numeric:tabular-nums}
+.odo{display:inline-block;height:1em;line-height:1;overflow:hidden;vertical-align:top;font-variant-numeric:tabular-nums;-webkit-text-stroke:0;color:var(--fg)}
 .odo>span{display:block;transform:translateY(calc(var(--d) * -1em))}
 .in .odo>span{animation:odo calc(var(--d) * .12s + .8s) var(--e) calc(var(--t) + var(--i) * 90ms) both}@keyframes odo{from{transform:translateY(0)}}
 .ringwrap{position:relative;width:min(78vw,340px,45svh);aspect-ratio:1;display:inline-grid;place-items:center}
@@ -979,40 +994,40 @@ small{opacity:.85}.lbl{display:block;opacity:.9}.lbl b{font-weight:inherit;opaci
 .rl{padding:0;list-style:none;counter-reset:n;text-align:left}
 .rl li{counter-increment:n;display:flex;gap:.6em;padding:.35em 0;border-bottom:1px solid color-mix(in srgb,var(--fg) 20%,transparent)}
 .rl li::before{content:counter(n);opacity:.6;width:1.5em;flex:none}.rl li>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rl li b{opacity:.8}
-.podium{display:flex;align-items:flex-end;gap:8px;height:220px;margin:1em 0}
+.podium{display:flex;align-items:flex-end;gap:10px;height:228px;margin:1.2em 0 1em}
 .pod{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;text-align:center}
-.pod>span{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-bottom:4px}.pod>span em{display:none}
-.pod i{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:8px;background:var(--fg);color:var(--a);
-  border-radius:var(--rad) var(--rad) 0 0;font:normal 900 30px/1 var(--small)}.pod i small{font:600 12px var(--body);opacity:.8;margin-top:4px}
+.pod>span{font-weight:700;font-size:14px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:6px}.pod>span em{display:none}
+.pod i{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:linear-gradient(180deg,color-mix(in srgb,var(--fg) 92%,transparent),color-mix(in srgb,var(--fg) 68%,transparent));color:var(--a);
+  border-radius:var(--rad) var(--rad) 0 0;font:normal 800 32px/1 var(--small);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--inv) 18%,transparent)}.pod i b{font-weight:900}.pod i small{font:600 12px var(--body);opacity:.85}
 .tiles{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:8px;margin:1em 0;text-align:left}
 .tile{border:1px solid color-mix(in srgb,var(--fg) 30%,transparent);background:color-mix(in srgb,var(--fg) 6%,transparent);border-radius:var(--rad);padding:10px;min-width:0}
 .tile b{display:block;font:var(--hw,800) 26px var(--small)}.tile span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.tile small{font-size:12px}
 .cloud{line-height:1.3;margin:1em 0}.cloud em{display:none}.cloud>.a{display:inline-block;margin:0 .45em .15em 0;font-weight:700}
-.tl{overflow:hidden;white-space:nowrap;margin:1em -40px 1em -24px;font-size:22px;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
-.tl>div{display:inline-block;animation:tick var(--tks) linear infinite var(--tkd)}.tl span{margin-right:1.4em}.tl b{opacity:.6;margin-right:.3em}
+.tl{overflow:hidden;white-space:nowrap;margin:1em -40px;font-size:22px;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.tl>div{display:inline-block;animation:tick var(--tks) linear infinite var(--tkd)}.tl span{margin-right:1.4em}.tl b{opacity:.6;margin-right:.3em}.tl small{font-size:.68em;opacity:.7;margin-left:.35em;font-variant-numeric:tabular-nums}
 /* chart variants */
-.bars{display:flex;gap:3px;height:140px;align-items:flex-end;margin:1em 0}.bar{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
-.bar i{display:block;width:100%;background:color-mix(in srgb,var(--fg) 85%,transparent);border-radius:var(--rad) var(--rad) 0 0;min-height:2px;transform-origin:bottom}
-.bar span,.dcol span,.heat span,.labels span{font-size:12px;height:1.2em;opacity:.8}
+.bars{display:flex;gap:clamp(3px,1vw,8px);height:150px;align-items:flex-end;margin:1.1em 0}.bar{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.bar i{display:block;width:100%;background:color-mix(in srgb,var(--fg) 88%,transparent);border-radius:min(var(--rad),8px) min(var(--rad),8px) 0 0;border-bottom:1px solid color-mix(in srgb,var(--fg) 30%,transparent);transform-origin:bottom}
+.bar span,.dcol span,.heat span,.labels span{font-size:12px;line-height:1.2;height:1.3em;margin-top:6px;opacity:.8;white-space:nowrap}
 .in .bars,.in .dots,.in .heat{animation:wipe 1.1s var(--e) var(--t) both}@keyframes wipe{from{clip-path:var(--wipe)}to{clip-path:inset(0 0 0 0)}}
-.dots{display:flex;gap:3px;height:150px;margin:1em 0}.dcol{flex:1;display:flex;flex-direction:column-reverse;align-items:center;gap:3px}
-.dcol i{width:min(12px,90%);aspect-ratio:1;border-radius:var(--dotr);background:var(--fg)}
-.heat{display:flex;gap:3px;margin:1em 0}.heat>div{flex:1;text-align:center}.heat i{display:block;height:52px;background:var(--fg);border-radius:var(--rad)}
+.dots{display:flex;gap:clamp(3px,1vw,8px);height:156px;margin:1.1em 0}.dcol{flex:1;display:flex;flex-direction:column-reverse;align-items:center;gap:4px}
+.dcol i{width:min(22px,82%);aspect-ratio:1;border-radius:var(--dotr);background:var(--fg)}
+.heat{display:flex;gap:3px;margin:1.1em 0}.heat>div{flex:1;min-width:0;text-align:center}.heat i{display:block;height:52px;background:var(--fg);border-radius:var(--rad)}.heat span{display:inline-block;overflow:visible}
 .lc{width:100%;height:140px;margin-top:1em;overflow:visible}.lc .area{fill:color-mix(in srgb,var(--fg) 18%,transparent)}
 .lc .draw{fill:none;stroke:var(--fg);stroke-width:3;vector-effect:non-scaling-stroke;stroke-linecap:var(--cap)}
 .in .lc .area{animation:fade 1.4s var(--t) both}@keyframes fade{from{opacity:0}}
 .labels{display:flex;justify-content:space-between}
-.radial{width:min(100%,340px,32svh);display:block;margin:1em auto}.radial line{stroke:var(--fg);stroke-linecap:var(--cap)}
-.radial text{fill:var(--fg);font-size:9px;text-anchor:middle;dominant-baseline:middle;opacity:.8}
+.radial{width:min(100%,340px,34svh);display:block;margin:1em auto;overflow:visible}.radial line{stroke:var(--fg);stroke-linecap:var(--cap)}.radial .rbase{fill:none;stroke:color-mix(in srgb,var(--fg) 22%,transparent);stroke-width:1.2}
+.radial text{fill:var(--fg);font-size:10px;font-weight:600;text-anchor:middle;dominant-baseline:middle;opacity:.88}
 .draw{stroke-dasharray:100;stroke-dashoffset:0}.in .draw{animation:draw 1.4s var(--e) calc(var(--t) + var(--o,0) * 40ms) both}@keyframes draw{from{stroke-dashoffset:100}}
 /* badges */
 .emb{display:inline-flex;align-items:center;gap:14px;margin-top:.7em;text-align:left}.emb svg{width:116px;flex:none;overflow:visible;filter:drop-shadow(0 6px 14px #0005)}
 .emb small{font-size:14px;line-height:1.35;max-width:15em;opacity:.9}
-.achs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 10px;margin:1.1em 0;text-align:center}
+.achs{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:14px 10px;margin:1.1em 0;text-align:center}
 .ach>span{position:relative;display:block;width:64px;margin:0 auto}.ach svg{display:block;width:64px;height:64px}
-.ach i{position:absolute;right:-14px;bottom:-2px;padding:1px 6px;font-size:10px!important;border-radius:99px;font:800 12px/1.5 var(--body);font-style:normal;color:#1d1d22;box-shadow:0 2px 6px #0004}
-.ach.holo svg{animation:holo 5s linear infinite}@keyframes holo{to{filter:hue-rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.ach.holo svg{animation:none}}
+.ach i{position:absolute;right:-14px;bottom:-2px;padding:1px 6px;border-radius:99px;font:800 10px/1.5 var(--body);color:#1d1d22;box-shadow:0 2px 6px #0004}
+.ach.holo>span::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;background:linear-gradient(120deg,transparent 30%,#fff9 50%,transparent 70%) -150% 0/250% 100% no-repeat;animation:holo 3.8s ease-in-out infinite}@keyframes holo{to{background-position:150% 0}}
+@media (prefers-reduced-motion:reduce){.ach.holo>span::after{animation:none}}
 .ach b{display:block;margin-top:6px;font-size:13px;line-height:1.2}.ach small{display:block;font-size:11px;line-height:1.3;opacity:.75}
 /* guess */
 .guess{display:grid;gap:10px;margin:1.2em 0 .6em;text-align:left}
@@ -1022,21 +1037,24 @@ small{opacity:.85}.lbl{display:block;opacity:.9}.lbl b{font-weight:inherit;opaci
 .gres{opacity:0;transition:opacity .5s .3s}.guess.done+.gres{opacity:1}
 /* chrome */
 .np{position:absolute;left:calc(24px + env(safe-area-inset-left));right:calc(24px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));margin:0;display:flex;gap:12px;align-items:center;font-size:14px;opacity:0;transform:translateY(20px);transition:all .8s .8s}
-.in .np{opacity:1;transform:none}.np img{width:52px;height:52px;border-radius:var(--np-r);box-shadow:0 4px 20px #0006;animation:var(--np-anim) 8s linear infinite paused}
+.in .np{opacity:1;transform:none}.np img{width:52px;height:52px;border-radius:var(--np-r);box-shadow:0 4px 20px #0006;animation:var(--np-anim) 8s linear infinite paused}.np em{margin-left:0}
 .playing .np img{animation-play-state:running}@keyframes spin{to{transform:rotate(1turn)}}
 @keyframes bob{25%{transform:translateY(-6px) rotate(-5deg)}75%{transform:translateY(3px) rotate(5deg)}}
 button{font:inherit;color:var(--inv);background:var(--fg);border:0;border-radius:99px;padding:.7em 1.6em;font-weight:700;cursor:pointer;transition:transform .2s}
 button:hover{transform:scale(1.06)}button:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
-#mute{position:fixed;top:calc(14px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:9;width:44px;height:44px;padding:0;font-size:16px;line-height:44px;background:color-mix(in srgb,var(--inv) 30%,transparent);border:1px solid color-mix(in srgb,var(--fg) 35%,transparent)}
+#mute{position:fixed;top:calc(14px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:9;width:44px;height:44px;padding:0;display:grid;place-items:center;color:var(--fg);background:color-mix(in srgb,var(--inv) 30%,transparent);border:1px solid color-mix(in srgb,var(--fg) 35%,transparent)}
+#mute .on{display:none}#mute.unmuted .on{display:block}#mute.unmuted .off{display:none}
 #home{position:fixed;top:calc(14px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));z-index:9;width:44px;height:44px;display:grid;place-items:center;border-radius:99px;color:var(--fg);background:color-mix(in srgb,var(--inv) 30%,transparent);border:1px solid color-mix(in srgb,var(--fg) 35%,transparent);transition:transform .2s}
 #home:hover{transform:scale(1.06)}#home:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
 #dots{position:fixed;right:calc(14px + env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:grid;gap:8px;z-index:9}
 #dots i{width:6px;height:6px;border-radius:9px;background:color-mix(in srgb,var(--fg) 40%,transparent);transition:all .4s}#dots i.on{background:var(--fg);height:22px}
 @media (max-width:640px){
-  section{padding-right:calc(24px + env(safe-area-inset-right))}
+  section{padding-left:calc(24px + env(safe-area-inset-left));padding-right:calc(24px + env(safe-area-inset-right))}
+  .tl{margin:1em -24px}
   #dots{top:calc(8px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));transform:none;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
   #dots i,#dots i.on{width:auto;height:3px}#dots i.past{background:color-mix(in srgb,var(--fg) 75%,transparent)}
-  #mute,#home{top:calc(20px + env(safe-area-inset-top))}}
+  #mute,#home{top:calc(20px + env(safe-area-inset-top))}
+  #seed{bottom:calc(6px + env(safe-area-inset-bottom));font-size:10px;opacity:.45}}
 /* signature badge */
 .sig{position:relative;width:min(64vmin,320px);margin:.4em auto;perspective:900px}
 .coin{display:grid}.coin svg{grid-area:1/1;position:relative;display:block;width:100%;overflow:visible}  /* positioned: painted in order, not the filtered one on top */
@@ -1065,7 +1083,7 @@ html.loading{overflow:hidden}
 .disc{position:absolute;inset:0;border-radius:50%;display:grid;place-items:center;box-shadow:0 24px 60px #0009;animation:spin 2.4s linear infinite;
   background:radial-gradient(circle,var(--a) 0 2.4%,transparent 2.6%),radial-gradient(circle,var(--b) 0 31%,#0000 31.4%),
   radial-gradient(circle,#0000 0 95%,#2a2a2a 96%),repeating-radial-gradient(circle,#141414 0 2px,#1d1d1d 2px 4px)}
-.disc b{font:var(--hw) clamp(18px,6vw,30px)/1 var(--small);translate:0 -.85em;color:var(--fg)}
+.disc b{font:var(--hw) clamp(18px,6vw,30px)/1 var(--small);translate:0 -.85em;color:var(--fg);text-align:center}.disc b.mo{font-size:clamp(12px,3.6vw,17px);max-width:30%;line-height:1.1;translate:0 -1.2em}
 .deck::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;  /* the shine stays put while the record turns */
   background:conic-gradient(from 20deg,#0000,#fff2 8%,#0000 16%,#0000 50%,#fff2 58%,#0000 66%);mask:radial-gradient(circle,#0000 31%,#000 31.5% 96%,#0000 96.5%)}
 #load.ready .disc{animation-duration:1.6s}
@@ -1129,7 +1147,7 @@ document.querySelectorAll('.guess button').forEach(b=>b.onclick=()=>{const g=b.p
   b.classList.add('picked');g.classList.add('done');g.nextElementSibling.firstChild.textContent=b.dataset.ok?'Nailed it: ':'Nope. It was ';
   // move on by itself, unless they already did: a tap during the reveal plus this would skip the next slide
   const sec=b.closest('section');setTimeout(()=>{if(tgt==null&&active===sec)go(1)},1800)});
-function setSound(on){sound=on;mute.textContent=on?'🔊':'🔇';mute.setAttribute('aria-label',on?'Mute':'Unmute');play(active);wake()}
+function setSound(on){sound=on;mute.classList.toggle('unmuted',on);mute.setAttribute('aria-label',on?'Mute':'Unmute');play(active);wake()}
 mute.onclick=()=>setSound(!sound);
 // loading screen: everything a slide needs is ready before the first one shows, so nothing pops in or hitches mid-animation
 const load=document.getElementById('load'),wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -1152,7 +1170,7 @@ document.getElementById('save').onclick=async ev=>{
   try{
     const svg=document.querySelector('.card svg'),vb=svg.viewBox.baseVal,W=1080,H=Math.round(W*vb.height/vb.width),clone=svg.cloneNode(true);
     clone.setAttribute('width',W);clone.setAttribute('height',H);
-    clone.querySelectorAll('[data-n]').forEach(n=>n.textContent=(+n.dataset.n).toLocaleString('en-US'));
+    clone.querySelectorAll('[data-n]').forEach(n=>n.textContent=nf.format(+n.dataset.n));
     const st=document.createElementNS('http://www.w3.org/2000/svg','style');st.textContent=document.getElementById('fonts').textContent;clone.prepend(st);
     const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(clone));await img.decode();
     const cv=Object.assign(document.createElement('canvas'),{width:W,height:H});cv.getContext('2d').drawImage(img,0,0,W,H);
@@ -1417,10 +1435,10 @@ def render(s, year, media=None, seed=None, month=None):
     slides += [
         ("artist", "Your top artist", [
             lambda t: g.headline(a1[0], t), lambda t: g.text(f"{a1[1]} plays", t),
-            lambda t: g.ranks([(e(a), n) for a, n in s["artists"][1:10]], t)]),
+            lambda t: g.ranks([(e(a), n) for a, n in s["artists"][1:10]], t, start=2)]),
         ("track", f"Your song of the {unit}", [
             lambda t: g.headline(t1[0][0], t), lambda t: g.text(f"{e(t1[0][1])} · {t1[1]} plays", t),
-            lambda t: g.ranks([(artist_item(k), n) for k, n in s["tracks"][1:10]], t)]),
+            lambda t: g.ranks([(artist_item(k), n) for k, n in s["tracks"][1:10]], t, start=2)]),
     ]
     top5 = s["artists"][:5]
     persona = ("Ride or die" if s["loyalty"] >= .6 else "Loyal, with a wandering ear" if s["loyalty"] >= .35 else "Free spirit")
@@ -1446,7 +1464,7 @@ def render(s, year, media=None, seed=None, month=None):
         top_album = s["albums"][0]
         slides.append(("album", f"Your album of the {unit}", [
             lambda t: g.headline(top_album[0][0], t), lambda t: g.text(f"{e(top_album[0][1])} · {top_album[1]} plays", t),
-            lambda t: g.ranks([(artist_item(k), n) for k, n in s["albums"][1:10]], t)]))
+            lambda t: g.ranks([(artist_item(k), n) for k, n in s["albums"][1:10]], t, start=2)]))
     slides.append(("explore", "You explored", [
         lambda t: g.number(s["n_artists"], t), lambda t: g.text("artists", t),
         lambda t: g.text(f"{s['n_tracks']:,} tracks · {s['n_albums']:,} albums", t, "sub"),
@@ -1461,7 +1479,7 @@ def render(s, year, media=None, seed=None, month=None):
         cb = s["comebacks"][0]
         slides.append(("comeback", "The comeback", [
             lambda t: g.headline(cb[0], t), lambda t: g.text(f"back after {gap(cb[2])} away · {cb[1]} plays", t),
-            lambda t: g.ranks([(f"{e(a)} <em>{gap(d)}</em>", n) for a, n, d in s["comebacks"][1:]], t)]))
+            lambda t: g.ranks([(f"{e(a)} <em>{gap(d)}</em>", n) for a, n, d in s["comebacks"][1:]], t, start=2)]))
     if s["rising"] or s["fading"]:
         delta = lambda rows: [(f"{e(a)} <em>{p} → {c}</em>", abs(c - p)) for a, p, c in rows]
         slides.append(("rising", f"Since last {unit}", (
@@ -1469,7 +1487,7 @@ def render(s, year, media=None, seed=None, month=None):
             + ([lambda t: g.text("<b>↓ Cooling off</b>", t), lambda t: g.ranks(delta(s["fading"]), t)] if s["fading"] else [])))
     if s["genres"]:
         slides.append(("genre", "Your top genre", [
-            lambda t: g.headline(s["genres"][0][0], t), lambda t: g.ranks([(e(x), n) for x, n in s["genres"][1:]], t)]))
+            lambda t: g.headline(s["genres"][0][0], t), lambda t: g.ranks([(e(x), n) for x, n in s["genres"][1:]], t, start=2)]))
     if not month and len(s["years"]) >= 20:  # a month has the Time Traveller badge instead
         lo, hi = s["years"][0] // 10, s["years"][-1] // 10
         lo = max(lo, hi - 9)  # ten decades at most; older outliers fold into the first
@@ -1558,10 +1576,15 @@ def render(s, year, media=None, seed=None, month=None):
     body += section(g, len(slides), "summary", content, media, decor=False)
 
     root = g.root_css()  # after components, so all generated keyframes exist
+    mute_svg = ('<svg class=off viewBox="0 0 24 24" width=18 height=18 fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round aria-hidden=true>'
+                '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6m0-6 6 6"/></svg>'
+                '<svg class=on viewBox="0 0 24 24" width=18 height=18 fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round aria-hidden=true>'
+                '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>')
+    disc_cls = ' class=mo' if len(short) > 4 else ''
     return (f'<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=theme-color content="{g.palette[0][0]}">'
             f'<meta name=generator content="navidrome-wrapped, design seed {g.seed}"><title>Wrapped {short}</title>'
-            f'<style id=fonts>{g.font_css(body)}</style><style>{CSS}{root}{"".join(g.css)}</style><a id=home href="../" aria-label="All recaps"><svg viewBox="0 0 24 24" width=18 height=18 aria-hidden=true><path d="M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5" fill=none stroke=currentColor stroke-width=2 stroke-linejoin=round /></svg></a><button id=mute aria-label=Unmute>🔇</button><nav id=dots aria-hidden=true></nav><small id=seed>seed {g.seed}</small>'
-            f'<div id=load style="--a:{g.palette[0][0]};--b:{g.palette[0][1]}" role=dialog aria-label="Wrapped {short}"><div class=deck><div class=disc><b>{e(short)}</b></div></div>'
+            f'<style id=fonts>{g.font_css(body)}</style><style>{CSS}{root}{"".join(g.css)}</style><a id=home href="../" aria-label="All recaps"><svg viewBox="0 0 24 24" width=18 height=18 aria-hidden=true><path d="M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5" fill=none stroke=currentColor stroke-width=2 stroke-linejoin=round /></svg></a><button id=mute aria-label=Unmute>{mute_svg}</button><nav id=dots aria-hidden=true></nav><small id=seed>seed {g.seed}</small>'
+            f'<div id=load style="--a:{g.palette[0][0]};--b:{g.palette[0][1]}" role=dialog aria-label="Wrapped {short}"><div class=deck><div class=disc><b{disc_cls}>{e(short)}</b></div></div>'
             f'<p>Warming up your {unit}</p><div class=prog><i></i></div><button id=start>▶ Tap to play</button><small>sound on</small></div>'
             f'<noscript><style>#load{{display:none}}</style></noscript>{body}<script>{JS}</script></html>')
 
@@ -1644,7 +1667,7 @@ main{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 .hero p{margin:0}.top-a{color:var(--text-2)}.top-a b{font-weight:500;color:var(--ink)}
 .hero>img{width:160px;height:160px;object-fit:cover;border-radius:6px}
 .ranks{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:24px!important}.ranks span{display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px;color:var(--text-2)}
-.ranks svg{width:48px;height:48px;flex:none}
+.ranks svg{width:48px;height:48px;flex:none;overflow:visible}
 .ach{margin-top:16px!important;font-size:14px;line-height:20px;color:var(--text-3)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:16px}
 .card{display:flex;flex-direction:column;border-radius:12px;overflow:hidden;background:var(--surface);text-decoration:none;transition:background-color 140ms var(--glide)}
@@ -1785,7 +1808,7 @@ def index_page(recaps):
                 if m.get("ranks") and m.get("seed") is not None:  # the year's rank emblems, drawn from its design seed
                     g = Gen(m["seed"])
                     ranks = "".join(f'<span><svg viewBox="0 0 100 100" role=img aria-label="{e(t)}, rank {i + 1} of {len(METALS)}" style="rotate:{g.badge["tilt"]}deg">'
-                                    f'{g.emblem_body(i, t, ic)}</svg>{e(t)}</span>' for i, t, ic in m["ranks"])
+                                    f'{g.emblem_body(i, t, ic, font="Jost,\'Avenir Next\',system-ui,sans-serif")}</svg>{e(t)}</span>' for i, t, ic in m["ranks"])
                     ranks = "<p class=ranks>" + re.sub(r'\bbg(\d+)\b', rf'bg\1-{slug}', ranks) + "</p>"  # ids unique per card
                 ach = ach_text(year_badges(years[y]))
                 ach = f"<p class=ach>Achievements: {e(ach)}</p>" if ach else ""

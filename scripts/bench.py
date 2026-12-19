@@ -48,7 +48,7 @@ if __name__ == "__main__":
     timeit("render (one recap)", lambda: render(stats, y, seed=1))
     # backfill with the page writing stubbed out: just the per-period slicing, past() and compute()
     real_build, real_history, real_cache = wrapped.build, wrapped.history, wrapped.CACHE
-    wrapped.history = lambda env, a, b: [dict(l) for l in listens if a <= l["ts"] <= b]
+    wrapped.history = lambda env, a, b, library=(): [dict(l) for l in listens if a <= l["ts"] <= b]
     wrapped.build = lambda yy, m, inside, prior, lib, nd, out, seed=None: wrapped.compute(inside, lib, prior["last"], prior["prev"], *wrapped.period_range(yy, m))
     wrapped.build_index = lambda site: None
     def bf():

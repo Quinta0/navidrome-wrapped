@@ -9,10 +9,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 30  # an idle keep-alive connection gives its thread back
 
+    def send_response(self, code, message=None):
+        self._status_code = code
+        super().send_response(code, message)
+
     def end_headers(self):
         # media/ files are named by song id (and size) and never rewritten, only replaced under a new name; pages are
-        # rebuilt in place, so browsers revalidate them
-        self.send_header("Cache-Control", "max-age=31536000, immutable" if "/media/" in self.path else "no-cache")
+        # rebuilt in place, so browsers revalidate them. Never cache 404/error responses for missing media.
+        ok = getattr(self, "_status_code", 200) < 400
+        self.send_header("Cache-Control", "max-age=31536000, immutable" if ok and "/media/" in self.path else "no-cache")
         self.send_header("Accept-Ranges", "bytes")
         super().end_headers()
 
