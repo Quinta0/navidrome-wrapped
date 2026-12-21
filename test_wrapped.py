@@ -218,7 +218,7 @@ wrapped.get = media_get
 nd = lambda ep, **p: f"http://nd/{ep}?" + "&".join(f"{k}={v}" for k, v in sorted(p.items()))
 m = fetch_media(nd, {"artist": {"id": "s1", "title": "T", "artist": "A"}, "track": {"id": "s2", "title": "U", "artist": "B"}}, out)
 assert m["artist"] == {"title": "T", "artist": "A", "audio": "media/s1.mp3", "cover": "media/s1-300.jpg", "cover_lg": "media/s1-600.jpg"}, m["artist"]
-assert m["track"]["audio"] == "media/s2.mp3" and "cover_lg" not in m["track"]
+assert m["track"]["audio"] == "media/s2.mp3" and m["track"]["cover_lg"] == "media/s2-600.jpg"
 assert not any("stream" in u and "id=s1" in u for u in fetched) and any("size=300" in u for u in fetched) and any("size=600" in u for u in fetched)
 assert _os.path.exists(f"{out}/media/gone.mp3")
 print("media ok")
@@ -319,15 +319,18 @@ for _seed in range(200):
     _g = _Gen(_seed)
     assert _contrast(_g.card["ink"], _g.card["accent"]) >= 4.5, f"seed {_seed} sticker contrast"
     assert _contrast(_g.card["poster_fill"], _g.card["bg"]) >= 3.0, f"seed {_seed} poster year contrast"
-_gr = _Gen(0)
-_grid_uri = _gr.decor("grid", "#223344", "full")
-assert "pattern" in _grid_uri and len(_grid_uri) < 1000, len(_grid_uri)
+for _k in _Gen.CORNER + _Gen.BAND + ["motif"]:  # every decoration, everywhere it can go: valid XML and light enough to inline
+    for _sp in (("top", "bottom") if _k in _Gen.BAND else ("tl", "br")):
+        _g = _Gen(5)
+        _uri = _g.decor(_k, "#223344", "#445566", "#ffee88", _sp)
+        ET.fromstring(urllib.parse.unquote(_uri.split("svg+xml,")[1].split('"')[0]))
+        assert len(_uri) < 14000, (_k, len(_uri))
 _rad_g = _Gen(0)
 _rad_g.chart_v = ["radial"]
 _rad_html = _rad_g.chart([10, 40, 80, 60, 20], ["60s", "70s", "80s", "90s", "00s"], 0)
 assert "class=rbase" in _rad_html and 'viewBox="-30 -30 260 260"' in _rad_html, _rad_html
 _rk_g = _Gen(0)
-for _lv in ("list", "podium", "tiles", "ticker"):
+for _lv in ("list", "podium", "tiles", "spines"):
     _rk_g.list_v = [_lv]
     _rk_html = _rk_g.ranks([("Two", 20), ("Three", 15), ("Four", 10), ("Five", 5)], 0, start=2)
     if _lv == "list":
@@ -337,7 +340,7 @@ for _lv in ("list", "podium", "tiles", "ticker"):
     elif _lv == "tiles":
         assert "<b>2</b>" in _rk_html and "<b>5</b>" in _rk_html, _rk_html
     else:
-        assert "<b>2</b> Two" in _rk_html and "<small>20</small>" in _rk_html, _rk_html
+        assert "<b>2</b><span>Two" in _rk_html and "<small>20</small>" in _rk_html, _rk_html
 assert wrapped.sniff_image(b"\x89PNG\r\n\x1a\nrest") == (".png", "image/png")
 assert wrapped.sniff_image(b"RIFF\x00\x00\x00\x00WEBP") == (".webp", "image/webp")
 assert wrapped.sniff_image(b"\xff\xd8\xff") == (".jpg", "image/jpeg")
@@ -354,3 +357,43 @@ c3.request("GET", "/media/missing.mp3"); r3 = c3.getresponse(); r3.read()
 assert r3.status == 404 and "immutable" not in r3.headers["Cache-Control"], r3.headers["Cache-Control"]
 srv3.shutdown()
 print("regressions ok")
+# badges: one of a kind. The rim spells out 64 bits of the fingerprint, so a different listener or seed is always a different badge
+import re as _r
+from design import MOTIFS, SEASONS, WORLD, YEAR_THEMES, card_badges, signature_stats
+def _ticks(svg):  # read the number back off the drawing: long tick 1, short tick 0
+    d = _r.search(r'class=code d="([^"]+)"', svg)[1]
+    ln = [((float(a) - float(c)) ** 2 + (float(b) - float(e_)) ** 2) ** .5 for a, b, c, e_ in _r.findall(r"M([\d.]+),([\d.]+)L([\d.]+),([\d.]+)", d)]
+    return "".join("1" if x > 1 else "0" for x in ln)
+_st, _seen, _emb = signature_stats(s2, "2026"), set(), set()
+for _i in range(400):  # same stats, same design seed, different listening history
+    _g = _Gen(7, None, f"listener {_i}")
+    _svg = _g.signature_body(_st)
+    assert int(_ticks(_svg), 2) == int(_g.serial.replace("-", ""), 16), _i
+    _seen.add(_r.sub(r"sg\d+", "", _svg)); _emb.add(_r.sub(r"bg\d+", "", _g.emblem_body(2, "Headphone Regular", "headphones")))
+assert len(_seen) == len(_emb) == 400
+assert len({_Gen(_i, None, "same listener").serial for _i in range(400)}) == 400
+_l = [dict(l) for l in seq]
+_dec = {"ts": int(datetime(2026, 12, 28).timestamp()), "artist": "A", "title": "x", "album": "", "secs": 200}
+_p = lambda ls: compute([dict(l) for l in ls], lib2)["print"]
+assert _p(_l) == _p(_l + [_dec]) != _p(_l[1:]) and _p([_dec])  # topping December up keeps the badge; other plays make another
+# seasons: every month and both year parties have motifs that draw, and nothing else turns up
+assert set(SEASONS) == set(range(1, 13)) and all(m in MOTIFS for _, _, ms in [*SEASONS.values(), *YEAR_THEMES] for m in ms)
+for _m in range(1, 13):
+    render(s2, 2026, seed=_m, month=_m)
+assert not any(x in open(f).read().lower() for f in ("design.py", "wrapped.py", "scripts/demo_site.py") for x in ("hanuk", "hannuk"))
+# origins: artists to countries, cached, slide shows them; interactive slides are there
+wrapped.CACHE = tempfile.mkdtemp()
+urls = []
+wrapped.get = lambda url, *a, **k: urls.append(url) or [{"artist_mbid": "m-a", "area": "Japan"}, {"artist_mbid": "m-b", "area": "Scotland"}, {"artist_mbid": "m-c", "area": "Osaka"}]
+_ls = [{"artist": "A", "mbid": "m-a"}] * 3 + [{"artist": "B", "mbid": "m-b"}] * 2 + [{"artist": "C", "mbid": "m-c"}]
+_o = wrapped.origins(_ls)
+assert _o["countries"] == [("JP", "Japan", 3, "A"), ("GB", "United Kingdom", 2, "B")] and _o["n"] == 2 and _o["known"] == 5 / 6, _o
+assert wrapped.origins(_ls) == _o and len(urls) == 1, "cached"
+wrapped.get = lambda *a, **k: {"artists": []}
+assert wrapped.origins([{"artist": "Z"}]) is None
+_pg = render({**s2, "origins": _o, "minutes": 5000}, 2026, seed=3)
+assert "Where your music comes from" in _pg and "data-c=JP" in _pg and "<b>60%</b>" in _pg
+for _x in ('class="dial ix"', 'class="scratch ix"', 'class="rec ix"', 'class="chart ix"', 'class="sig ix"'):
+    assert _x in _pg, _x
+assert all(c in WORLD["names"] for c in WORLD["dots"]) and all(c in WORLD["dots"] for c in WORLD["alias"].values())
+print("badges, seasons, origins ok")

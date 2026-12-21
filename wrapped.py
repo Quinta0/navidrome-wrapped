@@ -15,7 +15,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from statistics import NormalDist
 
-from design import Gen, achievements, card_badges, index_page, render, tease_page
+from design import WORLD, Gen, achievements, card_badges, index_page, render, signature_stats, tease_page
 
 UA = "music-wrapped/1.0"
 DEFAULT_SECS = 210  # fallback track length when no source knows it
@@ -196,7 +196,7 @@ def past_cached(name, fetch, prev_start):
     return p
 
 
-def fetch_media(nd, songs, out, large=("artist", "summary")):
+def fetch_media(nd, songs, out, large=("artist", "track", "album", "summary")):
     """Download each slide's song (mp3 transcode) and its cover into out/media. Covers are 300px (a blurred backdrop and
     a thumbnail); the slides in large also get a 600px one, for the summary card's image export and the overview."""
     os.makedirs(os.path.join(out, "media"), exist_ok=True)
@@ -351,6 +351,13 @@ def describe(listens, library):
             l["genres"] = [idx["genres"].get(g.lower()) or g.title()]
 
 
+def fingerprint(listens):
+    """Hash of who played what, when: no two people share one. A December recap comes out on the 25th and is topped up later, so
+    a year is hashed without its December (if it has anything else) and a rebuild keeps the badge people already shared."""
+    settled = [l for l in listens if l["when"].month < 12] or listens
+    return hashlib.sha256("\n".join(f"{l['ts']}|{'|'.join(key(l['artist'], l['title']))}" for l in settled).encode()).hexdigest()
+
+
 def compute(listens, library, last=None, prev=None, start=None, end=None):
     """last: {artist key: last listen ts before the period}, prev: {artist key: [name, plays]} in the previous period
     (both from past()), start/end: the period's first and last second (comebacks, and the pace of one still running)."""
@@ -387,6 +394,7 @@ def compute(listens, library, last=None, prev=None, start=None, end=None):
     by_hour = Counter(l["when"].hour for l in listens)
     months, hours = [by_month[m] for m in range(1, 13)], [by_hour[h] for h in range(24)]
     by_day = Counter(l["when"].weekday() for l in listens)
+    by_week = Counter(min(51, (l["when"].timetuple().tm_yday - 1) // 7) for l in listens)
     top_day = days.most_common(1)[0] if days else None
     lib_top, by_id = idx["top"], idx["by_id"]
     known = [l for l in listens if l["song"]]
@@ -414,7 +422,7 @@ def compute(listens, library, last=None, prev=None, start=None, end=None):
         "hour": pick(lambda l: l["when"].hour == peak_h),
         "streak": pick(lambda l: top_day and l["when"].date() == top_day[0]),
         "library": lib_top[0] if lib_top and lib_top[0].get("playCount") else None, "badges": pick(),
-        "guess": pick(),
+        "guess": pick(), "dial": pick(), "versus": pick(lambda l: l["artist"] == second[0]),
         "signature": by_id.get(first(Counter(sid for sid, _ in {(l["song"]["id"], l["when"].date()) for l in listens if l["song"]}))),  # played on the most days
         "loyalty": pick(lambda l: l["artist"] == top_artist[0]),
         "comeback": pick(lambda l: back and l["artist"] == back[0][0]),
@@ -437,7 +445,8 @@ def compute(listens, library, last=None, prev=None, start=None, end=None):
         "streak": longest_streak(days), "active_days": len(days), "top_day": top_day,
         "lib_songs": len(library), "lib_starred": idx["starred"],
         "lib_top": lib_top, "never_played": idx["never"],
-        "songs": songs, **seq,
+        "songs": songs, **seq, "print": fingerprint(listens),
+        "weeks": [by_week[w] for w in range(max(by_week, default=0) + 1)],
         "loyalty": top5 / len(listens) if listens else 0,
         "comebacks": back[:6], "rising": rising[:5], "fading": fading[:5],
         "years": years, "median_year": years[len(years) // 2] if years else None,
@@ -499,6 +508,56 @@ def mb_artist(name):
     os.makedirs(CACHE, exist_ok=True)
     write_atomic(cache_path, json.dumps(cache))
     return hit
+
+
+def country_of(area):
+    """ISO code of a MusicBrainz area name: a country, or a UK nation. None for cities and the like."""
+    a = (area or "").lower()
+    return WORLD["alias"].get(a) or next((c for c, n in WORLD["names"].items() if n.lower() == a), None)
+
+
+def origins(listens, lookups=25):
+    """Where the artists you played come from: {"countries": [(code, name, plays, top artist)], "n", "plays" (that we could place),
+    "known" (their share)}, most played first. From ListenBrainz's artist metadata, 50 artists a request, cached in cache/areas.json.
+    Listens without an artist id (Last.fm, Navidrome) need a name search at 1/s, so only the `lookups` most played ones get it."""
+    plays, names, ids = Counter(), {}, {}
+    for l in listens:
+        if l["artist"]:
+            k = key(l["artist"])[0]
+            plays[k] += 1
+            names.setdefault(k, l["artist"])
+            if l.get("mbid"):
+                ids.setdefault(k, l["mbid"])
+    path = os.path.join(CACHE, "areas.json")
+    areas = read_json(path) if os.path.exists(path) else {}
+    old = len(areas)
+    try:
+        for k in [k for k, _ in plays.most_common() if k not in ids][:lookups]:
+            if mbid := mb_artist(names[k]):
+                ids[k] = mbid
+        need = sorted(set(ids.values()) - areas.keys())
+        for i in range(0, len(need), 50):
+            got = get(f"{LB_API}/metadata/artist/?" + urllib.parse.urlencode({"artist_mbids": ",".join(need[i:i + 50])}, safe=","))
+            areas.update({m: None for m in need[i:i + 50]})  # unknown ones too: asked once
+            areas.update({a["artist_mbid"]: country_of(a.get("area")) for a in got if a.get("artist_mbid")})
+    except Exception as ex:  # a slide isn't worth failing the build over: use what's cached
+        print(f"  origins: {ex!r}", file=sys.stderr)
+    if len(areas) > old:
+        os.makedirs(CACHE, exist_ok=True)
+        write_atomic(path, json.dumps(areas))
+    return by_country(plays, names, {k: areas.get(m) for k, m in ids.items()})
+
+
+def by_country(plays, names, code):
+    per, lead = Counter(), {}
+    for k, n in plays.most_common():
+        if c := code.get(k):
+            per[c] += n
+            lead.setdefault(c, names[k])
+    placed = sum(per.values())
+    if not placed:
+        return None
+    return {"countries": [(c, WORLD["names"][c], n, lead[c]) for c, n in per.most_common()], "n": len(per), "plays": placed, "known": placed / sum(plays.values())}
 
 
 def artist_picture(name, mbid, out):
@@ -656,7 +715,7 @@ def history(env, start, end, library=()):
     return [l for l in merge(*sources) if start <= l["ts"] <= end]
 
 
-DESIGN = 1  # bump when the page design changes: backfill rebuilds every past recap made by an older one, keeping its seed
+DESIGN = 2  # bump when the page design changes: backfill rebuilds every past recap made by an older one, keeping its seed
 
 
 def build(year, month, listens, prior, library, nd, out, seed=None):
@@ -669,6 +728,10 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
     def song_by(artist):  # your most played library song by an artist
         c = Counter(l["song"]["id"] for l in listens if l["song"] and l["artist"] == artist)
         return library_index(library)["by_id"][c.most_common(1)[0][0]] if c else None
+    if listens and not wrapped_up:
+        stats["origins"] = origins(listens)
+        if stats["origins"]:  # the slide plays the top country's top artist
+            stats["songs"]["region"] = song_by(stats["origins"]["countries"][0][3])
     if not month and listens and not wrapped_up:
         stats["fans"] = fans(year, stats["artists"], listens, os.environ.get("LB_USER"))
         if isinstance(stats["fans"], list):  # the slide plays the artist you rank highest for
@@ -692,9 +755,10 @@ def build(year, month, listens, prior, library, nd, out, seed=None):
         media["card_art"] = f"data:{mime};base64," + base64.b64encode(raw).decode()
     seed = int(seed) if seed is not None else secrets.randbits(64)
     write_atomic(os.path.join(out, "index.html"), tease_page(year) if wrapped_up else render(stats, year, media, seed, month))
-    a_col, b_col = (g := Gen(seed)).palette[0]
+    a_col, b_col = (g := Gen(seed, month)).palette[0]
     top = lambda k: stats[k][0][0] if stats[k] else None
-    meta = {"minutes": stats["minutes"], "plays": stats["plays"], "artist": top("artists"), "a": a_col, "b": b_col, "fg": g.fg,
+    meta = {"minutes": stats["minutes"], "plays": stats["plays"], "artist": top("artists"), "a": a_col, "b": b_col, "p": g.pops[0], "fg": g.fg,
+            "print": stats["print"], "sig": signature_stats(stats, str(year)) if not month and listens and not wrapped_up else None,
             "cover": cover, "partial": end > time.time(), "sealed": wrapped_up, "seed": seed,
             # a month's badges for its overview card; the year's card rolls them up from these
             "badges": [[n, hue, ic, tier] for n, hue, ic, tier, _ in achievements(stats)] if month and listens else None,

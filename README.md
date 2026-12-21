@@ -4,7 +4,7 @@ Your own year-in-music recap, built from your **ListenBrainz** and/or **Last.fm*
 
 **[Website and live demos](https://quinta0.github.io/navidrome-wrapped/)**: tap through a few generated recaps before you install.
 
-![Five slides (top artist, minutes put another way, rabbit hole, time machine, summary card) from three generated designs](docs/screenshots.webp)
+![Five slides (minutes, top artist, where your music comes from, signature badge, summary card) from three generated designs](docs/screenshots.webp)
 
 *Each row shows the same demo data rendered with a different design seed.*
 
@@ -12,9 +12,12 @@ Your own year-in-music recap, built from your **ListenBrainz** and/or **Last.fm*
 - Slides Spotify doesn't make: guess your top artist before the reveal, your loyalty score, comebacks (artists back after a year or more away), who rose and who faded since last month or year, the median release year of what you played (time machine), your longest non-stop session (rabbit hole), the song you played on a loop, your favourite artist-to-artist segue, the song you binged for a week and dropped, and how much of it was lossless
 - Every slide plays a matching song from your own Navidrome library
 - Songs you streamed outside your library still count right: their length and genre come from MusicBrainz (via ListenBrainz), and a top artist you don't own gets their Wikidata picture
-- **Badges to brag about**: year recaps rank your listening time and how far you roamed, from Casual Listener to Never Takes Them Off and Homebody to Interdimensional Traveller, as an emblem whose shape, ribbon and laurels come from the design seed and whose metal comes from the rank (eight ranks: bronze, silver, gold, platinum, sapphire, ruby, diamond, holographic, with sparkles from sapphire up). Month recaps unlock 16 GitHub-style achievements (Night Owl, On Fire, Deep Diver, Kindred Spirit, Time Traveller and more) in seven tiers, bronze up to a shimmering holographic
+- **Slides you play with**: guess your minutes on a slider, guess your top artist, scratch off your song of the year, play higher or lower, spin a record as many times as you looped the song, and slide across any chart to read it
+- **Where your music comes from**: a dot map of the countries your artists are from; tap one to fly there. Origins come from MusicBrainz (via ListenBrainz)
+- **A badge nobody else has**: the year's signature badge is drawn from a fingerprint of what you played and when. The 64 ticks round its rim spell out its serial number, the rays are your weeks, the dots your hours, and its outline, colours and centre mark come from the fingerprint too. Drag it round or tap it to see the back. Your two rank badges (listening time, from Casual Listener to Never Takes Them Off, and how far you roamed, from Homebody to Interdimensional Traveller) are drawn from it as well, in the metal of the rank. Month recaps unlock 16 achievements (Night Owl, On Fire, Deep Diver, Kindred Spirit, Time Traveller and more) in seven tiers, bronze up to holographic
+- **Dressed for the season**: every month has its own colours and motifs (hearts in February, bats and pumpkins in October), and the year's recap comes as a Christmas or a New Year's Eve party
 - Before 25 December the year is a wrapped gift: poke it (or shake your phone), watch the hidden number flicker, and count down to the second
-- **Generated design, unique every time**: each run builds its own design from a random seed: a colour palette (always WCAG AA readable), typography from 40 bundled variable fonts, each set to a random point in its design space (weight, width, slant and custom axes such as 3D tilt, morph, bounce or optical softness) and with those axes animated, plus outline/extrude/echo/glow effects, generated entrance animations and easing curves, generated SVG decorations, and for every slide which component variant shows the data (odometer, ring, echo or ticker numbers; letter-by-letter, highlighter or marquee headlines; podium, tiles, cloud or ticker rankings; bar, dot, line, radial or heat charts) and how it's laid out
+- **Generated design, unique every time**: each run builds its own design from a random seed: an OKLCH colour palette (always WCAG AA readable), typography from 40 bundled variable fonts, each set to a random point in its design space (weight, width, slant and custom axes such as 3D tilt, morph, bounce or optical softness) and with those axes animated, plus outline/extrude/echo/glow effects, generated entrance animations and easing curves, flat, screen-print style SVG scenes, generated sleeves for music without a cover, and for every slide which component variant shows the data (odometer, ring, echo or ticker numbers; letter-by-letter, highlighter or marquee headlines; podium, tiles, record spines or list rankings; bar, dot, line, radial or heat charts) and how it's laid out
 - **Generated summary card**: six layouts (year band, banner, poster, vinyl, polaroid, big type), sixteen frame patterns, stickers and dividers. "Save image" renders that exact card to a PNG, so what you see is what you share
 - Standard library only (no pip dependencies). The output is a static folder that works on its own (songs and covers are downloaded, so the page contains **no credentials** and you can share it safely)
 
@@ -118,6 +121,14 @@ Requires Python 3.12+. Run the tests with `python3 test_wrapped.py`.
 - The top listener slide compares your plays with each top artist's ListenBrainz listeners. It works with Last.fm-only setups too. ListenBrainz only publishes its top ~10 listeners per artist, so your percentage is an estimate (rounded to top 0.1/0.5/1/2/3/5/10...%) unless you're one of them. ListenBrainz keeps these stats for the current and previous year only, so older year recaps don't get this slide. On January 1 the Docker image retries every 6 hours until ListenBrainz has finished the year's stats.
 - Songs are matched to your Navidrome library by artist and title. A slide has no audio if its song isn't in your library.
 - Navidrome converts the audio to MP3 with ffmpeg, so ffmpeg must be available to your Navidrome server (the official image includes it).
+
+## Checking that slides fit
+
+`node scripts/check_slides.js chromium|firefox|webkit page.html...` (needs [Playwright](https://playwright.dev)) opens recaps at seven screen sizes, from a 320px phone to a laptop, and lists every slide that overflows or shrinks too far.
+
+## Map
+
+`world.json` is a dot map made from [Natural Earth](https://www.naturalearthdata.com) (public domain) by `scripts/fetch_map.py`.
 
 ## Fonts
 
