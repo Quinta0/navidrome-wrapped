@@ -618,7 +618,7 @@ class Gen:
         cols = 2
         return (f":root{{--fg:{self.fg};--inv:{self.inv};--body:{self.body_ff};--head:{self.head_ff};--small:{self.small_ff};"
                 f"--lm:{self.letter_kf};--lstg:{r.randint(20, 70)}ms;"
-                f"--rad:{r.choice([0, 4, 10, 20])}px;--dotr:{r.choice(['50%', '2px', '0'])};--cap:{(cap := r.choice(['round', 'butt']))};--mcap:{'square' if cap == 'butt' else 'round'};"
+                f"--rad:{r.choice([0, 4, 10, 20])}px;--dotr:{r.choice(['50%', '2px', '0'])};--cap:{r.choice(['round', 'butt'])};"
                 f"--cols:{cols};--tr:{r.randint(-8, 8)}deg;--tks:{r.randint(15, 40)}s;"
                 f"--tkd:{r.choice(['normal', 'reverse'])};--ex:{r.randint(-6, 6) / 100}em;--ey:{r.randint(-6, 6) / 100}em;"
                 f"--np-r:{r.choice(['50%', '50%', '10px'])};--np-anim:{r.choice(['spin', 'bob'])};"
@@ -847,7 +847,9 @@ class Gen:
     def world(self, rows, t):
         """Dot map with the played countries lit. rows: [(code, name, plays, top artist)], most played first."""
         mx, lit = rows[0][2], {c for c, *_ in rows}
-        path = lambda ds: "".join(f"M{x},{y}h0" for x, y in (d.split(",") for d in ds.split()))
+        # filled shapes, not zero-length strokes with a cap: some phone browsers join those up into streaks
+        dot = random.Random(f"map{self.seed}").choice(["h.76v.76h-.76z", "m.38-.12l.5.5-.5.5-.5-.5z"])  # a square or a diamond
+        path = lambda ds: "".join(f"M{x},{y}{dot}" for x, y in (d.split(",") for d in ds.split()))
         rest = "".join(path(d) for c, d in WORLD["dots"].items() if c not in lit)
         land = f'<path class=land d="{rest}"/>' + "".join(
             f'<path class=ct data-c={c} style="--k:{35 + 65 * (n / mx) ** .5:.0f}%" d="{path(WORLD["dots"][c])}"/>' for c, _, n, _ in reversed(rows))
@@ -1145,8 +1147,8 @@ h1,.big{font-size:max(30px,calc(clamp(40px,min(17.5vw,10svh),120px) * var(--hk,1
 .draw{stroke-dasharray:100;stroke-dashoffset:0}.in .draw{animation:draw 1.4s var(--e) calc(var(--t) + var(--o,0) * 40ms) both}@keyframes draw{from{stroke-dashoffset:100}}
 /* world map */
 .map{margin:0 -20px;overflow:hidden}.map svg{display:block;width:100%;aspect-ratio:97/60}.map g{transition:transform .9s cubic-bezier(.3,.7,.2,1);transform-origin:0 0}
-.map path{fill:none;stroke-width:.78;stroke-linecap:var(--mcap)}.land{stroke:var(--soft)}.ct{stroke:color-mix(in srgb,var(--p) var(--k),var(--b))}
-.world.zoom .ct{opacity:.35}.world .ct.sel{stroke:var(--p);opacity:1}.map svg{cursor:pointer}
+.land{fill:var(--soft)}.ct{fill:color-mix(in srgb,var(--p) var(--k),var(--b))}
+.world.zoom .ct{opacity:.35}.world .ct.sel{fill:var(--p);opacity:1}.map svg{cursor:pointer}
 .cts{display:flex;flex-wrap:wrap;gap:6px;margin-top:.5em;justify-content:var(--al)}
 .cts button{padding:.5em .85em;min-height:40px;font-size:14px;background:var(--b);color:var(--fg);border-radius:var(--row)}.cts button b{color:var(--p);margin-left:.3em}.cts .sel{background:var(--p);color:var(--a)}.cts .sel b{color:var(--a)}
 /* badges */

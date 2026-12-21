@@ -392,6 +392,7 @@ assert wrapped.origins(_ls) == _o and len(urls) == 1, "cached"
 wrapped.get = lambda *a, **k: {"artists": []}
 assert wrapped.origins([{"artist": "Z"}]) is None
 _pg = render({**s2, "origins": _o, "minutes": 5000}, 2026, seed=3)
+assert all("z" in d and "h0M" not in d for d in _r.findall(r'<path class=(?:land|ct)[^>]* d="([^"]+)"', _pg)) and "class=land" in _pg, "map dots must be filled shapes: phones join zero-length strokes into streaks"
 assert "Where your music comes from" in _pg and "data-c=JP" in _pg and "<b>60%</b>" in _pg
 for _x in ('class="dial ix"', 'class="scratch ix"', 'class="rec ix"', 'class="chart ix"', 'class="sig ix"'):
     assert _x in _pg, _x

@@ -715,7 +715,7 @@ def history(env, start, end, library=()):
     return [l for l in merge(*sources) if start <= l["ts"] <= end]
 
 
-DESIGN = 2  # bump when the page design changes: backfill rebuilds every past recap made by an older one, keeping its seed
+DESIGN = 3  # bump when the page design changes: backfill rebuilds every past recap made by an older one, keeping its seed
 
 
 def build(year, month, listens, prior, library, nd, out, seed=None):
